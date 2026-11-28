@@ -95,7 +95,6 @@ class ClienteNuevoSerializer(serializers.Serializer):
     telefono = serializers.CharField(max_length=18, trim_whitespace=True)
     nombre = serializers.CharField(max_length=80, trim_whitespace=True)
     apellido = serializers.CharField(max_length=50, trim_whitespace=True)
-    email = serializers.EmailField(required=False, allow_blank=True, allow_null=True, default='')
 
 
 class CrearTicketSerializer(serializers.Serializer):

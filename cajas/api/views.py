@@ -5,12 +5,13 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cajas.models import Cajas, MovimientosCajas
 from empleados.models import Empleados
+from api.permissions import EsAdministradorOCajero
 
 from .serializers import (
     AbrirCajaSerializer,
@@ -54,7 +55,7 @@ def calcular_saldo_esperado(caja):
 
 class CajasViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = CajasSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
     pagination_class = None
 
     def get_queryset(self):
@@ -66,7 +67,7 @@ class CajasViewSet(viewsets.ReadOnlyModelViewSet):
 
 class MovimientosCajasViewSet(viewsets.ModelViewSet):
     serializer_class = MovimientosCajasSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
     pagination_class = None
     http_method_names = ['get', 'post', 'head', 'options']
 
@@ -89,7 +90,7 @@ class MovimientosCajasViewSet(viewsets.ModelViewSet):
 
 
 class AbrirCajaAPIView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
 
     def post(self, request):
         serializer = AbrirCajaSerializer(data=request.data)
@@ -127,7 +128,7 @@ class AbrirCajaAPIView(APIView):
 
 
 class CerrarCajaAPIView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
 
     def post(self, request, pk):
         serializer = CerrarCajaSerializer(data=request.data)

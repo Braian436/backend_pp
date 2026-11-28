@@ -151,9 +151,10 @@ def calcular_resumen_barbero(
 
 
 def _proximos_turnos(turnos_hoy, turnos_express_hoy, fecha, limite=None):
-    if fecha < timezone.localdate():
-        return []
-    limite = limite or hora_limite()
+    if limite is None:
+        if fecha < timezone.localdate():
+            return []
+        limite = hora_limite()
 
     candidatos = []
     for turno in turnos_hoy:

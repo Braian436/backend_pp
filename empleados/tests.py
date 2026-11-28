@@ -182,12 +182,13 @@ class LiquidacionesQuerysetTests(SimpleTestCase):
         view = LiquidacionesSemanalesViewSet()
 
         with patch(
-            'empleados.api.view.LiquidacionesSemanales.objects.all',
-            return_value=queryset,
-        ):
+            'empleados.api.view.LiquidacionesSemanales.objects.select_related',
+        ) as select_related:
+            select_related.return_value.order_by.return_value = queryset
             result = view.get_queryset()
 
         self.assertIs(result, queryset)
+        select_related.assert_called_once_with('id_empleado')
         queryset.filter.assert_not_called()
 
 
@@ -219,7 +220,7 @@ class PublicBarberosApiTests(SimpleTestCase):
                 'foto_empleado': '/media/ada.jpg',
             }],
         )
-        filtrar.assert_called_once_with(id_user__groups__name__in=('Barbero', 'Barberos'))
+        filtrar.assert_called_once_with(id_user__groups__name__in=('Barbero', 'Barberos', 'Administrador'))
 
     def test_ruta_de_roles_ya_no_esta_registrada(self):
         with self.assertRaises(Resolver404):
@@ -283,9 +284,17 @@ class AsistenciasCajaTests(SimpleTestCase):
         self.assertTrue(hay_caja_abierta())
         filtrar.assert_called_once_with(fecha_cierre__isnull=True)
 
+    def _cliente_autenticado(self):
+        client = APIClient()
+        user = get_user_model()(username='admin_test', is_active=True)
+        user._groups = SimpleNamespace(filter=lambda **kw: SimpleNamespace(exists=lambda: kw.get('name') in {'Administrador', 'Cajero'}))
+        client.force_authenticate(user=user)
+        return client
+
     @patch('empleados.api.view.hay_caja_abierta', return_value=False)
     def test_registrar_asistencia_sin_caja_devuelve_409(self, _):
-        response = APIClient().post(
+        client = self._cliente_autenticado()
+        response = client.post(
             '/api/asistencias/',
             {'id_empleado': 4},
             format='json',
@@ -296,7 +305,8 @@ class AsistenciasCajaTests(SimpleTestCase):
 
     @patch('empleados.api.view.hay_caja_abierta', return_value=False)
     def test_editar_asistencia_sin_caja_devuelve_409(self, _):
-        response = APIClient().patch(
+        client = self._cliente_autenticado()
+        response = client.patch(
             '/api/asistencias/1/',
             {'estado': 'presente'},
             format='json',

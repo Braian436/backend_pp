@@ -183,14 +183,17 @@ class ReservarTurnoAPIView(APIView):
                         return api_error('invalid_service', 'El profesional no realiza uno de los servicios seleccionados.', status.HTTP_400_BAD_REQUEST)
 
                 cliente = obtener_cliente_por_telefono(data['telefono'])
-                email = (data.get('email') or '').strip() or None
+                fecha_nacimiento = data.get('fecha_nacimiento')
                 if cliente is None:
                     cliente = Clientes.objects.create(
-                        telefono=data['telefono'], nombre=data['nombre'], apellido=data['apellido'], email=email
+                        telefono=data['telefono'],
+                        nombre=data['nombre'],
+                        apellido=data['apellido'],
+                        fecha_nacimiento=fecha_nacimiento,
                     )
-                elif email and not cliente.email:
-                    cliente.email = email
-                    cliente.save(update_fields=['email'])
+                elif fecha_nacimiento:
+                    cliente.fecha_nacimiento = fecha_nacimiento
+                    cliente.save(update_fields=['fecha_nacimiento'])
                 turno = Turnos.objects.create(
                     id_empleado=empleado, id_cliente=cliente, fecha=data['fecha'], hora=data['hora'], estado='pendiente',
                 )

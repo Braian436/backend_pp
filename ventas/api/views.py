@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.permissions import EsAdministradorOCajero
@@ -44,7 +44,7 @@ class VentasViewSet(viewsets.ModelViewSet):
         .order_by('-id_venta')
     )
     serializer_class = VentaSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
     pagination_class = None
     http_method_names = ['get', 'post', 'head', 'options']
 
@@ -200,7 +200,7 @@ class VentasViewSet(viewsets.ModelViewSet):
 
         return Response(VentaSerializer(venta).data)
 
-    @action(detail=True, methods=['post'], url_path='agregar-item', permission_classes=[EsAdministradorOCajero])
+    @action(detail=True, methods=['post'], url_path='agregar-item')
     def agregar_item(self, request, pk=None):
         if not Cajas.objects.filter(fecha_cierre__isnull=True).exists():
             return Response({'detail': 'No hay una caja abierta.'}, status=status.HTTP_409_CONFLICT)
@@ -338,17 +338,12 @@ class VentasViewSet(viewsets.ModelViewSet):
                     break
             if cliente is None and candidatos:
                 cliente = candidatos[0][1]
-        email = (cliente_nuevo.get('email') or '').strip() or None
         if cliente is None:
             cliente = Clientes.objects.create(
                 telefono=cliente_nuevo['telefono'],
                 nombre=cliente_nuevo['nombre'],
                 apellido=cliente_nuevo['apellido'],
-                email=email,
             )
-        elif email and not cliente.email:
-            cliente.email = email
-            cliente.save(update_fields=['email'])
         return cliente
 
     def _preparar_servicios(self, items):

@@ -9,12 +9,12 @@ from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import generics, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cajas.models import Cajas
-from api.permissions import EsAdministrador
+from api.permissions import EsAdministrador, EsAdministradorOCajero
 from empleados.api.serializer import (
     BarberoPublicoSerializer,
     EmpleadosSerializer,
@@ -93,7 +93,7 @@ class BarberosPublicosAPIView(generics.ListAPIView):
 class AsistenciasDiaAPIView(APIView):
     """Lista todos los empleados con su asistencia del día indicado."""
 
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
 
     def get(self, request):
         fecha = fecha_consulta(request)
@@ -159,7 +159,7 @@ class RegistrosAsistenciasViewSet(viewsets.ModelViewSet):
         .order_by('-fecha')
     )
     serializer_class = RegistrosAsistenciasSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated, EsAdministradorOCajero]
     pagination_class = None
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
 
@@ -299,7 +299,7 @@ class LiquidacionesSemanalesViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = LiquidacionesSemanales.objects.select_related('id_empleado').order_by('-fecha_inicio', '-id_liquidacion')
-        params = self.request.query_params
+        params = getattr(getattr(self, 'request', None), 'query_params', {})
         empleado = params.get('empleado') or params.get('id_empleado')
         if empleado:
             qs = qs.filter(id_empleado_id=empleado)

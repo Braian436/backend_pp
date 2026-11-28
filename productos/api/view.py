@@ -2,7 +2,7 @@ from django.db import IntegrityError
 from django.db.models import OuterRef, Subquery
 from rest_framework import generics, viewsets
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 
 from api.permissions import AdministradorOLectura
 from compras.models import DetallesCompras
@@ -34,31 +34,39 @@ class ProductosViewSet(viewsets.ModelViewSet):
     permission_classes = [AdministradorOLectura]
     pagination_class = None
 
+    def perform_destroy(self, instance):
+        try:
+            instance.delete()
+        except IntegrityError as exc:
+            raise ValidationError(
+                'No se puede eliminar porque el producto está en uso en compras o ventas.'
+            ) from exc
+
 
 class MarcasViewSet(CatalogoSeguroMixin, viewsets.ModelViewSet):
     queryset = Marcas.objects.all().order_by('nombre')
     serializer_class = MarcasSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [AdministradorOLectura]
     pagination_class = None
 
 
 class CategoriasViewSet(CatalogoSeguroMixin, viewsets.ModelViewSet):
     queryset = Categorias.objects.all().order_by('nombre')
     serializer_class = CategoriasSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [AdministradorOLectura]
     pagination_class = None
 
 
 class DescuentosViewSet(CatalogoSeguroMixin, viewsets.ModelViewSet):
     queryset = Descuentos.objects.all().order_by('nombre')
     serializer_class = DescuentosSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [AdministradorOLectura]
     pagination_class = None
 
 
 class PreciosProductosAPIView(generics.ListAPIView):
     serializer_class = PreciosProductosSerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     pagination_class = None
 
     def get_queryset(self):
