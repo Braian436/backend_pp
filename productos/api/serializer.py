@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from api.validators import eliminar_archivo_anterior, validar_archivo_imagen
 from productos.models import Categorias, Descuentos, Marcas, Productos
 
 
@@ -36,6 +37,7 @@ class ProductosSerializer(serializers.ModelSerializer):
             'stock_actual',
             'stock_minimo',
             'estado',
+            'foto',
             'id_marca',
             'marca_nombre',
             'id_categoria',
@@ -46,6 +48,14 @@ class ProductosSerializer(serializers.ModelSerializer):
             'descuento_mayorista',
             'descuento_cantidad',
         )
+
+    def validate_foto(self, archivo):
+        return validar_archivo_imagen(archivo)
+
+    def update(self, instance, validated_data):
+        if 'foto' in validated_data:
+            eliminar_archivo_anterior(instance, 'foto', validated_data['foto'])
+        return super().update(instance, validated_data)
 
     def validate_id_marca(self, valor):
         return _validar_catalogo_activo(valor, 'marca')

@@ -1,12 +1,13 @@
 from rest_framework import serializers
 
+from api.validators import eliminar_archivo_anterior, validar_archivo_imagen
 from servicios.models import EmpleadosServicios, Servicios
 
 
 class ServiciosSerializer(serializers.ModelSerializer):
     class Meta:
         model = Servicios
-        fields = ('id_servicio', 'nombre', 'descripcion', 'precio', 'estado')
+        fields = ('id_servicio', 'nombre', 'descripcion', 'precio', 'estado', 'foto')
 
     def validate_nombre(self, value):
         nombre = value.strip()
@@ -18,6 +19,14 @@ class ServiciosSerializer(serializers.ModelSerializer):
         if value < 0:
             raise serializers.ValidationError('El precio no puede ser negativo.')
         return value
+
+    def validate_foto(self, archivo):
+        return validar_archivo_imagen(archivo)
+
+    def update(self, instance, validated_data):
+        if 'foto' in validated_data:
+            eliminar_archivo_anterior(instance, 'foto', validated_data['foto'])
+        return super().update(instance, validated_data)
 
     def validate(self, attrs):
         estado = attrs.get('estado', getattr(self.instance, 'estado', True))

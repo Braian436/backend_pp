@@ -14,7 +14,7 @@ class Empleados(models.Model):
     nombre = models.CharField(max_length=100)
     apellido = models.CharField(max_length=100)
     dni = models.CharField(max_length=20, unique=True)
-    foto_empleado = models.CharField(max_length=250, blank=True, null=True)
+    foto_empleado = models.FileField(upload_to='empleados/', max_length=250, blank=True, null=True)
     porcentaje_comision = models.DecimalField(max_digits=5, decimal_places=2)
     estado = models.CharField(max_length=20, choices=ESTADOS_EMPLEADO, default='activo')
     id_user = models.OneToOneField(

@@ -8,6 +8,7 @@ class Productos(models.Model):
     stock_minimo = models.IntegerField(blank=True, null=True)
     descripcion = models.CharField(max_length=255, blank=True, null=True)
     estado = models.BooleanField()
+    foto = models.FileField(upload_to='productos/', blank=True, null=True)
     id_marca = models.ForeignKey('Marcas', models.DO_NOTHING, db_column='id_marca')
     id_categoria = models.ForeignKey('Categorias', models.DO_NOTHING, db_column='id_categoria')
     id_descuento = models.ForeignKey('Descuentos', models.DO_NOTHING, db_column='id_descuento')

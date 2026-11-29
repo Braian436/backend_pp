@@ -6,6 +6,7 @@ from django.db import transaction
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 
+from api.validators import eliminar_archivo_anterior, validar_archivo_imagen
 from empleados.models import Empleados, LiquidacionesSemanales, RegistrosAsistencias
 
 
@@ -38,6 +39,9 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             'contrasena',
             'grupo_usuario',
         )
+
+    def validate_foto_empleado(self, archivo):
+        return validar_archivo_imagen(archivo)
 
     def _obtener_cuenta(self, empleado):
         """Devuelve el usuario de auth vinculado al empleado, si existe."""
@@ -164,6 +168,8 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             campo: validated_data.pop(campo, '')
             for campo in ('usuario', 'contrasena', 'grupo_usuario')
         }
+        if 'foto_empleado' in validated_data:
+            eliminar_archivo_anterior(instance, 'foto_empleado', validated_data['foto_empleado'])
         with transaction.atomic():
             empleado = super().update(instance, validated_data)
             self._guardar_cuenta(empleado, datos_cuenta)

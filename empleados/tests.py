@@ -195,7 +195,7 @@ class PublicBarberosApiTests(SimpleTestCase):
                 id_empleado=7,
                 nombre='Ada',
                 apellido='Lovelace',
-                foto_empleado='/media/ada.jpg',
+                foto_empleado=SimpleNamespace(url='/media/ada.jpg'),
                 dni='dato-privado',
                 porcentaje_comision=50,
             )
@@ -213,7 +213,7 @@ class PublicBarberosApiTests(SimpleTestCase):
                 'id_empleado': 7,
                 'nombre': 'Ada',
                 'apellido': 'Lovelace',
-                'foto_empleado': '/media/ada.jpg',
+                'foto_empleado': 'http://testserver/media/ada.jpg',
             }],
         )
         filtrar.assert_called_once_with(
@@ -285,8 +285,18 @@ class AsistenciasCajaTests(SimpleTestCase):
 
     def _cliente_autenticado(self):
         client = APIClient()
-        user = get_user_model()(username='admin_test', is_active=True)
-        user._groups = SimpleNamespace(filter=lambda **kw: SimpleNamespace(exists=lambda: kw.get('name') in {'Administrador', 'Cajero'}))
+        grupos = SimpleNamespace(
+            filter=lambda **kw: SimpleNamespace(
+                exists=lambda: kw.get('name') in {'Administrador', 'Cajero'}
+            )
+        )
+        user = SimpleNamespace(
+            username='admin_test',
+            is_active=True,
+            is_authenticated=True,
+            is_superuser=False,
+            groups=grupos,
+        )
         client.force_authenticate(user=user)
         return client
 
