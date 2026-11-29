@@ -25,4 +25,5 @@ class ServiciosApiTests(SimpleTestCase):
             'nombre': 'Corte clásico',
             'descripcion': 'Corte con tijera',
             'precio': '12500.00',
+            'estado': True,
         })

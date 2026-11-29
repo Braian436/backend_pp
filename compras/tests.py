@@ -66,7 +66,7 @@ class ComprasApiTests(SimpleTestCase):
         })
 
     def test_crea_detalle_calcula_importe_y_actualiza_stock_en_transaccion(self):
-        producto = SimpleNamespace(id_producto=7, stock_actual=3, save=Mock())
+        producto = SimpleNamespace(id_producto=7, stock_actual=3, estado=True, save=Mock())
         productos = Mock()
         productos.in_bulk.return_value = {7: producto}
         compra = Mock()

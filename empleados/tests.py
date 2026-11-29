@@ -153,27 +153,23 @@ class EmpleadosModelTests(SimpleTestCase):
 
         self.assertEqual(str(empleado), 'Ada Lovelace (DNI: 123)')
 
-    def test_eliminar_empleado_desactiva_su_usuario(self):
-        usuario = SimpleNamespace(is_active=True, save=Mock())
-        empleado = SimpleNamespace(
-            id_user=usuario,
-            delete=Mock(),
-        )
+    def test_eliminar_empleado_usa_estado_y_no_borra(self):
+        empleado = SimpleNamespace(id_user=SimpleNamespace(is_active=True, save=Mock()), delete=Mock())
 
-        with patch('empleados.api.view.transaction.atomic', nullcontext):
+        with self.assertRaises(Exception) as ctx:
             EmpleadosViewSet().perform_destroy(empleado)
 
-        self.assertFalse(usuario.is_active)
-        usuario.save.assert_called_once_with(update_fields=['is_active'])
-        empleado.delete.assert_called_once_with()
+        self.assertIn('Usá el estado', str(ctx.exception))
+        empleado.delete.assert_not_called()
 
-    def test_eliminar_empleado_sin_usuario_no_intenta_desactivar_cuenta(self):
+    def test_eliminar_empleado_sin_usuario_tambien_bloquea_delete(self):
         empleado = SimpleNamespace(id_user=None, delete=Mock())
 
-        with patch('empleados.api.view.transaction.atomic', nullcontext):
+        with self.assertRaises(Exception) as ctx:
             EmpleadosViewSet().perform_destroy(empleado)
 
-        empleado.delete.assert_called_once_with()
+        self.assertIn('Usá el estado', str(ctx.exception))
+        empleado.delete.assert_not_called()
 
 
 class LiquidacionesQuerysetTests(SimpleTestCase):
@@ -220,7 +216,10 @@ class PublicBarberosApiTests(SimpleTestCase):
                 'foto_empleado': '/media/ada.jpg',
             }],
         )
-        filtrar.assert_called_once_with(id_user__groups__name__in=('Barbero', 'Barberos', 'Administrador'))
+        filtrar.assert_called_once_with(
+            estado='activo',
+            id_user__groups__name__in=('Barbero', 'Barberos', 'Administrador'),
+        )
 
     def test_ruta_de_roles_ya_no_esta_registrada(self):
         with self.assertRaises(Resolver404):

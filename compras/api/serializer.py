@@ -60,6 +60,11 @@ class CompraCreateSerializer(serializers.Serializer):
             productos = Productos.objects.select_for_update().in_bulk(ids)
             if len(productos) != len(ids):
                 raise serializers.ValidationError('Uno o más productos no existen.')
+            inactivos = [p.nombre for p in productos.values() if not p.estado]
+            if inactivos:
+                raise serializers.ValidationError(
+                    f'No se pueden comprar productos inactivos: {", ".join(inactivos)}.'
+                )
 
             importes = [
                 (detalle, detalle['precio_unitario'] * detalle['cantidad'])

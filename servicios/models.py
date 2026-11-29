@@ -6,6 +6,7 @@ class Servicios(models.Model):
     nombre = models.CharField(max_length=100)
     descripcion = models.CharField(max_length=255, blank=True, null=True)
     precio = models.DecimalField(max_digits=12, decimal_places=2)
+    estado = models.BooleanField(default=True)
 
     class Meta:
         db_table = 'servicios'

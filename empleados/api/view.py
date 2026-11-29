@@ -61,11 +61,7 @@ class EmpleadosViewSet(viewsets.ModelViewSet):
     permission_classes = [EsAdministrador]
 
     def perform_destroy(self, instance):
-        with transaction.atomic():
-            if instance.id_user is not None:
-                instance.id_user.is_active = False
-                instance.id_user.save(update_fields=['is_active'])
-            instance.delete()
+        raise ValidationError('Usá el estado para desactivar este empleado.')
 
 
 class GruposAPIView(generics.ListAPIView):
@@ -83,6 +79,7 @@ class BarberosPublicosAPIView(generics.ListAPIView):
     def get_queryset(self):
         return (
             Empleados.objects.filter(
+                estado='activo',
                 id_user__groups__name__in=('Barbero', 'Barberos', 'Administrador'),
             )
             .distinct()
@@ -320,6 +317,8 @@ class LiquidacionesSemanalesViewSet(viewsets.ModelViewSet):
             empleado = Empleados.objects.get(pk=empleado_id)
         except Empleados.DoesNotExist:
             raise ValidationError({'id_empleado': 'Empleado no encontrado.'})
+        if getattr(empleado, 'estado', 'activo') != 'activo':
+            raise ValidationError({'id_empleado': 'El empleado está inactivo.'})
         inicio = _parse_fecha(request.data.get('fecha_inicio'), 'fecha_inicio')
         fin = _parse_fecha(request.data.get('fecha_fin'), 'fecha_fin')
         return Response(_calcular_liquidacion(empleado, inicio, fin))

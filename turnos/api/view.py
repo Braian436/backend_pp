@@ -81,11 +81,18 @@ class DisponibilidadTurnosAPIView(APIView):
             )
 
         data = serializer.validated_data
-        if not Empleados.objects.filter(pk=data['empleado']).exists():
+        empleado = Empleados.objects.filter(pk=data['empleado']).first()
+        if empleado is None:
             return api_error(
                 'employee_not_found',
                 'No existe el empleado solicitado.',
                 status.HTTP_404_NOT_FOUND,
+            )
+        if (empleado.estado or 'activo') != 'activo':
+            return api_error(
+                'employee_unavailable',
+                'El profesional no está disponible para recibir turnos.',
+                status.HTTP_409_CONFLICT,
             )
 
         occupied = set(
@@ -167,6 +174,13 @@ class ReservarTurnoAPIView(APIView):
             with transaction.atomic():
                 empleado = Empleados.objects.select_for_update().get(pk=data['empleado'])
 
+                if (empleado.estado or 'activo') != 'activo':
+                    return api_error(
+                        'employee_unavailable',
+                        'El profesional no está disponible para recibir turnos.',
+                        status.HTTP_409_CONFLICT,
+                    )
+
                 occupied = Turnos.objects.filter(
                     id_empleado=empleado, fecha=data['fecha'], hora=data['hora'], estado__in=ESTADOS_OCUPADOS,
                 ).exists()
@@ -174,6 +188,13 @@ class ReservarTurnoAPIView(APIView):
                     return api_error('slot_unavailable', 'El horario seleccionado ya está ocupado.', status.HTTP_409_CONFLICT)
 
                 if ids_servicios:
+                    servicios_activos = set(
+                        Servicios.objects.filter(id_servicio__in=ids_servicios, estado=True)
+                        .values_list('id_servicio', flat=True)
+                    )
+                    if len(servicios_activos) != len(ids_servicios):
+                        return api_error('service_unavailable', 'El servicio seleccionado no está disponible.', status.HTTP_409_CONFLICT)
+
                     asignados = set(
                         EmpleadosServicios.objects.filter(id_empleado=empleado, id_servicio_id__in=ids_servicios)
                         .values_list('id_servicio_id', flat=True)
@@ -287,7 +308,10 @@ class TurnosViewSet(viewsets.ReadOnlyModelViewSet):
                 total = venta.subtotal or 0
                 for st in turno.servicios_turnos.all():
                     if st.id_servicio_id and st.id_servicio_id not in existentes:
-                        precio = st.id_servicio.precio or 0
+                        servicio = st.id_servicio
+                        if not servicio or not getattr(servicio, 'estado', True):
+                            raise ValidationError({'servicios': f'El servicio "{getattr(servicio, "nombre", st.id_servicio_id)}" está inactivo.'})
+                        precio = servicio.precio or 0
                         DetallesServicios.objects.create(
                             id_venta=venta, id_servicio_id=st.id_servicio_id, precio_unitario=precio, cantidad=1, importe=precio,
                         )

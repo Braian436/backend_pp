@@ -217,6 +217,8 @@ class VentasViewSet(viewsets.ModelViewSet):
                 servicio = Servicios.objects.filter(pk=datos['id_item']).first()
                 if not servicio:
                     raise ValidationError({'id_item': 'El servicio no existe.'})
+                if not servicio.estado:
+                    raise ValidationError({'id_item': f'El servicio "{servicio.nombre}" está inactivo.'})
                 DetallesServicios.objects.create(
                     id_venta=venta, id_servicio=servicio, precio_unitario=servicio.precio,
                     cantidad=datos['cantidad'], importe=servicio.precio * datos['cantidad'],
@@ -225,6 +227,8 @@ class VentasViewSet(viewsets.ModelViewSet):
                 producto = Productos.objects.select_for_update().filter(pk=datos['id_item']).first()
                 if not producto:
                     raise ValidationError({'id_item': 'El producto no existe.'})
+                if not producto.estado:
+                    raise ValidationError({'id_item': f'El producto {producto.nombre} está inactivo.'})
                 precio = (
                     DetallesProductos.objects.filter(id_producto=producto)
                     .order_by('-id_venta__fecha_venta', '-id_detalle_producto')
@@ -355,6 +359,10 @@ class VentasViewSet(viewsets.ModelViewSet):
                 raise ValidationError({
                     'servicios': f"El servicio {item['id_servicio']} no existe."
                 })
+            if not servicio.estado:
+                raise ValidationError({
+                    'servicios': f"El servicio \"{servicio.nombre}\" está inactivo."
+                })
             cantidad = item['cantidad']
             importe = servicio.precio * cantidad
             lineas.append((servicio, cantidad, servicio.precio, importe))
@@ -368,6 +376,10 @@ class VentasViewSet(viewsets.ModelViewSet):
             except Productos.DoesNotExist:
                 raise ValidationError({
                     'productos': f"El producto {item['id_producto']} no existe."
+                })
+            if not producto.estado:
+                raise ValidationError({
+                    'productos': f"El producto {producto.nombre} está inactivo."
                 })
 
             precio = (

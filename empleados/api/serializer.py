@@ -4,6 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.authtoken.models import Token
 
 from empleados.models import Empleados, LiquidacionesSemanales, RegistrosAsistencias
 
@@ -31,6 +32,7 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             'dni',
             'foto_empleado',
             'porcentaje_comision',
+            'estado',
             'cuenta',
             'usuario',
             'contrasena',
@@ -135,6 +137,17 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             grupo = Group.objects.get(name=nombre_grupo)
             usuario_nuevo.groups.set([grupo])
 
+    def _sincronizar_acceso(self, empleado):
+        usuario = self._obtener_cuenta(empleado)
+        if usuario is None:
+            return
+        activo = (getattr(empleado, 'estado', 'activo') or 'activo') == 'activo'
+        if getattr(usuario, 'is_active', True) != activo:
+            usuario.is_active = activo
+            usuario.save(update_fields=['is_active'])
+        if not activo:
+            Token.objects.filter(user=usuario).delete()
+
     def create(self, validated_data):
         datos_cuenta = {
             campo: validated_data.pop(campo, '')
@@ -143,6 +156,7 @@ class EmpleadosSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             empleado = super().create(validated_data)
             self._guardar_cuenta(empleado, datos_cuenta)
+            self._sincronizar_acceso(empleado)
         return empleado
 
     def update(self, instance, validated_data):
@@ -153,6 +167,7 @@ class EmpleadosSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             empleado = super().update(instance, validated_data)
             self._guardar_cuenta(empleado, datos_cuenta)
+            self._sincronizar_acceso(empleado)
         return empleado
 
 

@@ -1,4 +1,4 @@
-from django.contrib.auth import authenticate
+from django.contrib.auth import authenticate, get_user_model
 from rest_framework import serializers, status
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -56,15 +56,34 @@ class LoginAPIView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+        datos = serializer.validated_data
+        candidato = get_user_model().objects.filter(
+            username=datos['usuario']
+        ).first()
+        if candidato is not None and candidato.check_password(datos['contrasena']):
+            empleado = empleado_de_usuario(candidato)
+            if empleado is not None and (empleado.estado or 'activo') != 'activo':
+                return Response(
+                    {'detail': 'Tu cuenta está suspendida o inactiva. Contactá al administrador.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         usuario = authenticate(
             request,
-            username=serializer.validated_data['usuario'],
-            password=serializer.validated_data['contrasena'],
+            username=datos['usuario'],
+            password=datos['contrasena'],
         )
         if usuario is None:
             return Response(
                 {'detail': 'Usuario o contraseña incorrectos.'},
                 status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        empleado = empleado_de_usuario(usuario)
+        if empleado is not None and (empleado.estado or 'activo') != 'activo':
+            return Response(
+                {'detail': 'Tu cuenta está suspendida o inactiva. Contactá al administrador.'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         rol = grupo_principal(usuario)

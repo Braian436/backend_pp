@@ -4,7 +4,7 @@ from rest_framework import generics, viewsets
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 
-from api.permissions import AdministradorOLectura
+from api.permissions import AdministradorOLectura, EsAdministrador
 from compras.models import DetallesCompras
 from productos.api.serializer import (
     CategoriasSerializer,
@@ -17,12 +17,25 @@ from productos.models import Categorias, Descuentos, Marcas, Productos
 from ventas.models import DetallesProductos
 
 
+def _incluir_inactivos(request):
+    valor = str(request.query_params.get('include_inactive', '')).lower()
+    return valor in ('1', 'true', 'yes') and EsAdministrador().has_permission(request, None)
+
+
 class CatalogoSeguroMixin:
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if hasattr(self.queryset.model, 'estado') and not _incluir_inactivos(self.request):
+            es_admin = EsAdministrador().has_permission(self.request, self)
+            accion_detalle = getattr(self, 'action', None) in (
+                'retrieve', 'update', 'partial_update', 'destroy',
+            )
+            if not (es_admin and accion_detalle):
+                queryset = queryset.filter(estado=True)
+        return queryset
+
     def perform_destroy(self, instance):
-        try:
-            instance.delete()
-        except IntegrityError as exc:
-            raise ValidationError('No se puede eliminar porque está en uso por un producto.') from exc
+        raise ValidationError('Usá el estado para desactivar este registro.')
 
 
 class ProductosViewSet(viewsets.ModelViewSet):
@@ -34,13 +47,19 @@ class ProductosViewSet(viewsets.ModelViewSet):
     permission_classes = [AdministradorOLectura]
     pagination_class = None
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not _incluir_inactivos(self.request):
+            es_admin = EsAdministrador().has_permission(self.request, self)
+            accion_detalle = getattr(self, 'action', None) in (
+                'retrieve', 'update', 'partial_update', 'destroy',
+            )
+            if not (es_admin and accion_detalle):
+                queryset = queryset.filter(estado=True)
+        return queryset
+
     def perform_destroy(self, instance):
-        try:
-            instance.delete()
-        except IntegrityError as exc:
-            raise ValidationError(
-                'No se puede eliminar porque el producto está en uso en compras o ventas.'
-            ) from exc
+        raise ValidationError('Usá el estado para desactivar este producto.')
 
 
 class MarcasViewSet(CatalogoSeguroMixin, viewsets.ModelViewSet):

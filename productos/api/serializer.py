@@ -3,6 +3,12 @@ from rest_framework import serializers
 from productos.models import Categorias, Descuentos, Marcas, Productos
 
 
+def _validar_catalogo_activo(valor, nombre):
+    if valor and getattr(valor, 'estado', True) is False:
+        raise serializers.ValidationError(f'La {nombre} seleccionada está inactiva.')
+    return valor
+
+
 class ProductosSerializer(serializers.ModelSerializer):
     marca_nombre = serializers.CharField(source='id_marca.nombre', read_only=True)
     categoria_nombre = serializers.CharField(source='id_categoria.nombre', read_only=True)
@@ -41,11 +47,48 @@ class ProductosSerializer(serializers.ModelSerializer):
             'descuento_cantidad',
         )
 
+    def validate_id_marca(self, valor):
+        return _validar_catalogo_activo(valor, 'marca')
+
+    def validate_id_categoria(self, valor):
+        return _validar_catalogo_activo(valor, 'categoría')
+
+    def validate_id_descuento(self, valor):
+        return _validar_catalogo_activo(valor, 'descuento')
+
+    def validate(self, attrs):
+        estado = attrs.get('estado', getattr(self.instance, 'estado', True))
+        if estado:
+            for campo, nombre in (
+                ('id_marca', 'marca'),
+                ('id_categoria', 'categoría'),
+                ('id_descuento', 'descuento'),
+            ):
+                valor = attrs.get(campo, getattr(self.instance, campo, None))
+                _validar_catalogo_activo(valor, nombre)
+        return attrs
+
 
 class MarcasSerializer(serializers.ModelSerializer):
     class Meta:
         model = Marcas
-        fields = ('id_marca', 'nombre')
+        fields = ('id_marca', 'nombre', 'estado')
+
+    def validate(self, attrs):
+        estado = attrs.get('estado', getattr(self.instance, 'estado', True))
+        if self.instance and estado is False:
+            activos = Productos.objects.filter(id_marca=self.instance, estado=True)
+            if activos.exists():
+                cantidad = activos.count()
+                plural = 's' if cantidad != 1 else ''
+                raise serializers.ValidationError({
+                    'estado': (
+                        f'No se puede desactivar la marca "{self.instance.nombre}" porque '
+                        f'tiene {cantidad} producto{plural} activo{plural}. '
+                        'Primero desactivá esos productos.'
+                    )
+                })
+        return attrs
 
 
 class CategoriasSerializer(serializers.ModelSerializer):
@@ -53,11 +96,27 @@ class CategoriasSerializer(serializers.ModelSerializer):
         model = Categorias
         fields = ('id_categoria', 'nombre', 'descripcion', 'estado')
 
+    def validate(self, attrs):
+        estado = attrs.get('estado', getattr(self.instance, 'estado', True))
+        if self.instance and estado is False:
+            activos = Productos.objects.filter(id_categoria=self.instance, estado=True)
+            if activos.exists():
+                cantidad = activos.count()
+                plural = 's' if cantidad != 1 else ''
+                raise serializers.ValidationError({
+                    'estado': (
+                        f'No se puede desactivar la categoría "{self.instance.nombre}" porque '
+                        f'tiene {cantidad} producto{plural} activo{plural}. '
+                        'Primero desactivá esos productos.'
+                    )
+                })
+        return attrs
+
 
 class DescuentosSerializer(serializers.ModelSerializer):
     class Meta:
         model = Descuentos
-        fields = ('id_descuento', 'nombre', 'mayorista', 'cantidad')
+        fields = ('id_descuento', 'nombre', 'mayorista', 'cantidad', 'estado')
 
 
 class PreciosProductosSerializer(serializers.Serializer):

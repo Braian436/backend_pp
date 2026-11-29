@@ -43,7 +43,7 @@ class TurnosApiTests(SimpleTestCase):
             patch('turnos.api.view.Empleados.objects.filter') as employees,
             patch('turnos.api.view.Turnos.objects.filter', return_value=occupied_query),
         ):
-            employees.return_value.exists.return_value = True
+            employees.return_value.first.return_value = SimpleNamespace(estado='activo')
             response = self.client.get(
                 '/api/turnos/disponibilidad/',
                 {
@@ -84,7 +84,7 @@ class TurnosApiTests(SimpleTestCase):
             patch('turnos.api.view.Turnos.objects.filter', return_value=occupied_query),
             patch('turnos.api.view.hora_limite', return_value=limite),
         ):
-            employees.return_value.exists.return_value = True
+            employees.return_value.first.return_value = SimpleNamespace(estado='activo')
             response = self.client.get(
                 '/api/turnos/disponibilidad/',
                 {
@@ -123,7 +123,7 @@ class TurnosApiTests(SimpleTestCase):
             patch('turnos.api.view.Empleados.objects.filter') as employees,
             patch('turnos.api.view.Turnos.objects.filter', return_value=occupied_query),
         ):
-            employees.return_value.exists.return_value = True
+            employees.return_value.first.return_value = SimpleNamespace(estado='activo')
             response = self.client.get(
                 '/api/turnos/disponibilidad/',
                 {
@@ -172,7 +172,7 @@ class TurnosApiTests(SimpleTestCase):
     def test_reserva_rechaza_horario_ocupado_sin_crear_cliente(self):
         occupied_query = Mock()
         occupied_query.exists.return_value = True
-        employee = SimpleNamespace(pk=7)
+        employee = SimpleNamespace(pk=7, estado='activo')
         with (
             patch('turnos.api.view.transaction.atomic', return_value=nullcontext()),
             patch(
@@ -226,7 +226,7 @@ class TurnosApiTests(SimpleTestCase):
     def test_reserva_reutiliza_cliente_y_crea_turno_pendiente(self):
         occupied_query = Mock()
         occupied_query.exists.return_value = False
-        employee = SimpleNamespace(pk=7)
+        employee = SimpleNamespace(pk=7, estado='activo')
         customer = SimpleNamespace(pk=12)
         booking = SimpleNamespace(
             pk=34,
@@ -244,9 +244,9 @@ class TurnosApiTests(SimpleTestCase):
             ) as employees,
             patch('turnos.api.view.Turnos.objects.filter', return_value=occupied_query),
             patch(
-                'turnos.api.view.Clientes.objects.get_or_create',
-                return_value=(customer, False),
-            ) as get_or_create,
+                'turnos.api.view.obtener_cliente_por_telefono',
+                return_value=customer,
+            ) as get_cliente,
             patch('turnos.api.view.Turnos.objects.create', return_value=booking),
         ):
             employees.return_value.get.return_value = employee
@@ -268,13 +268,7 @@ class TurnosApiTests(SimpleTestCase):
         self.assertEqual(response.data['estado'], 'pendiente')
         atomic.assert_called_once_with()
         employees.assert_called_once_with()
-        get_or_create.assert_called_once_with(
-            telefono='555123',
-            defaults={
-                'nombre': 'Ada',
-                'apellido': 'Lovelace',
-            },
-        )
+        get_cliente.assert_called_once_with('555123')
 
     def test_reserva_rechaza_datos_invalidos_con_error_consistente(self):
         response = self.client.post(

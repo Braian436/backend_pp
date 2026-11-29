@@ -22,6 +22,7 @@ class Productos(models.Model):
 class Marcas(models.Model):
     id_marca = models.AutoField(primary_key=True)
     nombre = models.CharField(max_length=80)
+    estado = models.BooleanField(default=True)
 
     class Meta:
         db_table = 'marcas'
@@ -48,6 +49,7 @@ class Descuentos(models.Model):
     nombre = models.CharField(max_length=80)
     mayorista = models.BooleanField()
     cantidad = models.DecimalField(max_digits=10, decimal_places=2)
+    estado = models.BooleanField(default=True)
 
     class Meta:
         db_table = 'descuentos'
