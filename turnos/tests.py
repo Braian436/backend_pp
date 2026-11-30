@@ -5,10 +5,13 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 from django.utils import timezone
-from rest_framework.test import APIClient
+from rest_framework.permissions import AllowAny
+from rest_framework.test import APIClient, APIRequestFactory
 
+from api.permissions import EsAdministrador, EsAdministradorOCajero
 from empleados.models import Empleados
 from turnos.api.horarios import es_dia_habil, es_reservable
+from turnos.api.view import ClientesViewSet
 
 
 class HorariosReservaTests(SimpleTestCase):
@@ -303,3 +306,45 @@ class TurnosApiTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(response.data['error']['code'], 'employee_not_found')
+
+
+class ClientesPermisosTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+
+    def _usuario(self, grupo):
+        grupos = Mock()
+        grupos.filter.side_effect = lambda name=None: [object()] if name == grupo else []
+        return SimpleNamespace(
+            is_authenticated=True,
+            is_superuser=False,
+            groups=grupos,
+        )
+
+    def _vista(self, accion, usuario, telefono=None):
+        solicitud = self.factory.get('/api/clientes/')
+        solicitud.user = usuario
+        solicitud.query_params = {'telefono': telefono} if telefono else {}
+        vista = ClientesViewSet()
+        vista.action = accion
+        vista.request = solicitud
+        return vista
+
+    def test_listado_clientes_permite_cajero(self):
+        vista = self._vista('list', self._usuario('Cajero'))
+        permisos = vista.get_permissions()
+        self.assertEqual(len(permisos), 1)
+        self.assertIsInstance(permisos[0], EsAdministradorOCajero)
+
+    def test_busqueda_por_telefono_sigue_siendo_publica(self):
+        usuario = SimpleNamespace(is_authenticated=False, is_superuser=False, groups=Mock())
+        vista = self._vista('list', usuario, telefono='3871234567')
+        permisos = vista.get_permissions()
+        self.assertEqual(len(permisos), 1)
+        self.assertIsInstance(permisos[0], AllowAny)
+
+    def test_escritura_clientes_sigue_siendo_solo_admin(self):
+        vista = self._vista('create', self._usuario('Cajero'))
+        permisos = vista.get_permissions()
+        self.assertEqual(len(permisos), 1)
+        self.assertIsInstance(permisos[0], EsAdministrador)

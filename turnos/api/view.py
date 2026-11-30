@@ -10,7 +10,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api.auth import empleado_de_usuario
-from api.permissions import EsAdministrador, EsBarberoOAdministrador
+from api.permissions import (
+    EsAdministrador,
+    EsAdministradorOCajero,
+    EsBarberoOAdministrador,
+)
 from cajas.models import Cajas
 from empleados.models import Empleados
 from servicios.models import EmpleadosServicios, Servicios, ServiciosTurnos
@@ -365,6 +369,8 @@ class ClientesViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'retrieve') and self.request.query_params.get('telefono'):
             return [AllowAny()]
+        if self.action in ('list', 'retrieve'):
+            return [EsAdministradorOCajero()]
         return [EsAdministrador()]
 
     def get_queryset(self):
