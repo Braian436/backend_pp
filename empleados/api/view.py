@@ -63,6 +63,22 @@ class EmpleadosViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         raise ValidationError('Usá el estado para desactivar este empleado.')
 
+    @action(detail=False, methods=['get'], url_path='verificar-dni')
+    def verificar_dni(self, request):
+        """Anticipa al modal si el DNI ya pertenece a otro empleado."""
+        dni = str(request.query_params.get('dni') or '').strip()
+        if not dni.isdigit() or len(dni) not in (7, 8):
+            raise ValidationError({'dni': 'Ingresá 7 u 8 números sin puntos.'})
+
+        queryset = Empleados.objects.filter(dni=dni)
+        excluido = str(request.query_params.get('id_empleado') or '').strip()
+        if excluido:
+            if not excluido.isdigit():
+                raise ValidationError({'id_empleado': 'Identificador inválido.'})
+            queryset = queryset.exclude(pk=excluido)
+
+        return Response({'disponible': not queryset.exists()})
+
 
 class GruposAPIView(generics.ListAPIView):
     queryset = Group.objects.all().order_by('name')

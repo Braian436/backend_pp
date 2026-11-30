@@ -173,6 +173,48 @@ class CuentaEmpleadoInputTests(SimpleTestCase):
         usuario.groups.set.assert_called_once()
 
 
+class DatosEmpleadoInputTests(SimpleTestCase):
+    def test_nombre_y_apellido_rechazan_numeros(self):
+        serializer = EmpleadosSerializer()
+
+        with self.assertRaises(serializers.ValidationError):
+            serializer.validate_nombre('Juan1')
+        with self.assertRaises(serializers.ValidationError):
+            serializer.validate_apellido('Pérez2')
+
+    def test_nombre_y_apellido_aceptan_letras_y_quitan_espacios_bordes(self):
+        serializer = EmpleadosSerializer()
+
+        self.assertEqual(serializer.validate_nombre('  José María '), 'José María')
+        self.assertEqual(serializer.validate_apellido('  Muñoz '), 'Muñoz')
+
+    def test_nombre_y_apellido_rechazan_mas_de_99_caracteres(self):
+        texto_largo = 'a' * 100
+        serializer = EmpleadosSerializer()
+
+        with self.assertRaises(serializers.ValidationError):
+            serializer.validate_nombre(texto_largo)
+        with self.assertRaises(serializers.ValidationError):
+            serializer.validate_apellido(texto_largo)
+
+    def test_dni_rechaza_formatos_invalidos(self):
+        serializer = EmpleadosSerializer()
+
+        for dni in ('abc12345', '30.123.456', '123456', '123456789'):
+            with self.subTest(dni=dni), self.assertRaises(serializers.ValidationError):
+                serializer.validate_dni(dni)
+
+    def test_telefono_rechaza_menos_de_7_digitos(self):
+        with self.assertRaises(serializers.ValidationError):
+            EmpleadosSerializer().validate_telefono('123456')
+
+    def test_telefono_acepta_entre_7_y_16_digitos(self):
+        serializer = EmpleadosSerializer()
+
+        self.assertEqual(serializer.validate_telefono('3871234'), '3871234')
+        self.assertEqual(serializer.validate_telefono(''), '')
+
+
 class EmpleadosModelTests(SimpleTestCase):
     def test_id_user_es_una_relacion_one_to_one_con_el_usuario_de_django(self):
         field = Empleados._meta.get_field('id_user')
@@ -294,6 +336,76 @@ class PublicBarberosApiTests(SimpleTestCase):
             response = client.get(reverse('grupos-list'))
 
         self.assertEqual(response.status_code, 401)
+
+
+class VerificarDniApiTests(SimpleTestCase):
+    def setUp(self):
+        self.cliente = APIClient()
+        grupos = SimpleNamespace(
+            filter=lambda **kw: SimpleNamespace(
+                exists=lambda: kw.get('name') == 'Administrador'
+            )
+        )
+        usuario = SimpleNamespace(
+            username='admin_test',
+            is_active=True,
+            is_authenticated=True,
+            is_superuser=False,
+            groups=grupos,
+        )
+        self.cliente.force_authenticate(user=usuario)
+
+    def test_dni_disponible(self):
+        with patch('empleados.api.view.Empleados.objects.filter') as filtrar:
+            filtrar.return_value.exists.return_value = False
+            respuesta = self.cliente.get(
+                reverse('empleados-verificar-dni'),
+                {'dni': '30123456'},
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data, {'disponible': True})
+        filtrar.assert_called_once_with(dni='30123456')
+
+    def test_dni_duplicado(self):
+        with patch('empleados.api.view.Empleados.objects.filter') as filtrar:
+            filtrar.return_value.exists.return_value = True
+            respuesta = self.cliente.get(
+                reverse('empleados-verificar-dni'),
+                {'dni': '30123456'},
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data, {'disponible': False})
+
+    def test_excluye_el_empleado_que_se_edita(self):
+        with patch('empleados.api.view.Empleados.objects.filter') as filtrar:
+            filtrar.return_value.exclude.return_value.exists.return_value = False
+            respuesta = self.cliente.get(
+                reverse('empleados-verificar-dni'),
+                {'dni': '30123456', 'id_empleado': '7'},
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data, {'disponible': True})
+        filtrar.return_value.exclude.assert_called_once_with(pk='7')
+
+    def test_rechaza_dni_invalido(self):
+        respuesta = self.cliente.get(
+            reverse('empleados-verificar-dni'),
+            {'dni': 'abc'},
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn('dni', respuesta.data)
+
+    def test_requiere_autenticacion(self):
+        respuesta = APIClient().get(
+            reverse('empleados-verificar-dni'),
+            {'dni': '30123456'},
+        )
+
+        self.assertEqual(respuesta.status_code, 401)
 
 
 class AsistenciasRangoTests(SimpleTestCase):

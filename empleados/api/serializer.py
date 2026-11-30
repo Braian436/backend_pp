@@ -48,10 +48,28 @@ class EmpleadosSerializer(serializers.ModelSerializer):
     def validate_foto_empleado(self, archivo):
         return validar_archivo_imagen(archivo)
 
+    def _validar_texto_persona(self, value, etiqueta):
+        texto = str(value or '').strip()
+        if not texto:
+            raise serializers.ValidationError(f'El {etiqueta} es obligatorio.')
+        if any(caracter.isascii() and caracter.isdigit() for caracter in texto):
+            raise serializers.ValidationError(f'El {etiqueta} no puede contener números.')
+        if len(texto) > 99:
+            raise serializers.ValidationError(f'El {etiqueta} no puede superar los 99 caracteres.')
+        return texto
+
+    def validate_nombre(self, value):
+        return self._validar_texto_persona(value, 'nombre')
+
+    def validate_apellido(self, value):
+        return self._validar_texto_persona(value, 'apellido')
+
     def validate_dni(self, value):
         dni = str(value or '').strip()
         if not dni:
             raise serializers.ValidationError('El DNI es obligatorio.')
+        if not dni.isdigit() or len(dni) not in (7, 8):
+            raise serializers.ValidationError('Ingresá 7 u 8 números sin puntos.')
         queryset = Empleados.objects.filter(dni=dni)
         if self.instance is not None:
             queryset = queryset.exclude(pk=self.instance.pk)
@@ -65,8 +83,8 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             return ''
         if not telefono.isdigit():
             raise serializers.ValidationError('El teléfono solo puede contener números.')
-        if len(telefono) > 16:
-            raise serializers.ValidationError('El teléfono no puede superar los 16 dígitos.')
+        if not 7 <= len(telefono) <= 16:
+            raise serializers.ValidationError('El teléfono debe tener entre 7 y 16 dígitos.')
         return telefono
 
     def validate_usuario(self, value):
