@@ -9,6 +9,9 @@ class Productos(models.Model):
     descripcion = models.CharField(max_length=255, blank=True, null=True)
     estado = models.BooleanField()
     foto = models.FileField(upload_to='productos/', blank=True, null=True)
+    precio_venta = models.DecimalField(
+        max_digits=12, decimal_places=2, blank=True, null=True,
+    )
     id_marca = models.ForeignKey('Marcas', models.DO_NOTHING, db_column='id_marca')
     id_categoria = models.ForeignKey('Categorias', models.DO_NOTHING, db_column='id_categoria')
     id_descuento = models.ForeignKey('Descuentos', models.DO_NOTHING, db_column='id_descuento')

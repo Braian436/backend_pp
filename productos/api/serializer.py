@@ -38,6 +38,7 @@ class ProductosSerializer(serializers.ModelSerializer):
             'stock_minimo',
             'estado',
             'foto',
+            'precio_venta',
             'id_marca',
             'marca_nombre',
             'id_categoria',

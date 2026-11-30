@@ -43,6 +43,43 @@ class CuentaEmpleadoInputTests(SimpleTestCase):
         self.assertEqual(result['contrasena'], '')
         self.assertEqual(result['grupo_usuario'], '')
 
+    def test_grupo_solo_no_bloquea_el_alta_sin_cuenta(self):
+        serializer = EmpleadosSerializer()
+
+        resultado = serializer.validate({
+            'usuario': '',
+            'contrasena': '',
+            'grupo_usuario': 'Barbero',
+        })
+
+        self.assertEqual(resultado['grupo_usuario'], 'Barbero')
+
+    def test_cuenta_completa_requiere_grupo(self):
+        serializer = EmpleadosSerializer()
+
+        with self.assertRaises(serializers.ValidationError):
+            serializer.validate({
+                'usuario': 'ana',
+                'contrasena': 'ClaveFuerte!234',
+                'grupo_usuario': '',
+            })
+
+    def test_dni_duplicado_no_se_permite(self):
+        with patch(
+            'empleados.api.serializer.Empleados.objects.filter'
+        ) as filtrar:
+            filtrar.return_value.exists.return_value = True
+
+            with self.assertRaises(serializers.ValidationError):
+                EmpleadosSerializer().validate_dni('30123456')
+
+    def test_usuario_duplicado_no_se_permite_sin_importar_mayusculas(self):
+        with patch.object(empleado_serializer, 'get_user_model') as modelo:
+            modelo.return_value.objects.filter.return_value.exists.return_value = True
+
+            with self.assertRaises(serializers.ValidationError):
+                EmpleadosSerializer().validate_usuario('Ana')
+
     def test_patch_con_campos_vacios_conserva_la_cuenta(self):
         usuario = SimpleNamespace(
             username='ana',

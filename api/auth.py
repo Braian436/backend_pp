@@ -35,6 +35,7 @@ def datos_sesion(usuario, token=None):
         'nombre': nombre,
         'rol': grupo_principal(usuario),
         'id_empleado': empleado.pk if empleado else None,
+        'porcentaje_comision': float(empleado.porcentaje_comision) if empleado else 0,
         'id_user': usuario.pk,
     }
     if token is not None:

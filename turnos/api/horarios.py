@@ -1,14 +1,21 @@
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from django.utils import timezone
 
 
 MARGEN_RESERVA_MINUTOS = 5
+HORA_APERTURA = time(10, 0)
+HORA_CIERRE = time(22, 0)
 
 
 def es_dia_habil(fecha):
     """Los domingos están cerrados."""
     return fecha.weekday() != 6
+
+
+def es_hora_habil(hora):
+    """La barbería atiende de 10:00 a 22:00."""
+    return HORA_APERTURA <= hora <= HORA_CIERRE
 
 
 def momento_del_slot(fecha, hora):

@@ -60,6 +60,38 @@ def _rango_dia(fecha):
     )
 
 
+def _rango_semana(fecha):
+    """Semana actual de lunes a domingo (fin exclusivo: lunes siguiente)."""
+    inicio_local = datetime.combine(
+        fecha - timedelta(days=fecha.weekday()), time.min,
+    )
+    fin_local = inicio_local + timedelta(days=7)
+    zona = timezone.get_current_timezone()
+    return (
+        timezone.make_aware(inicio_local, zona),
+        timezone.make_aware(fin_local, zona),
+    )
+
+
+def _comisiones_por_dia(ventas, porcentaje_comision):
+    """Suma las comisiones calculadas día por día."""
+    porcentaje = Decimal(str(porcentaje_comision or 0))
+    totales = {}
+    for venta in ventas:
+        fecha_venta = venta.get('fecha_venta')
+        clave = timezone.localtime(fecha_venta).date() if fecha_venta else None
+        monto = (
+            Decimal(str(venta.get('subtotal') or 0))
+            - Decimal(str(venta.get('descuento') or 0))
+        )
+        totales[clave] = totales.get(clave, Decimal('0')) + monto
+
+    total = Decimal('0')
+    for monto in totales.values():
+        total += (monto * porcentaje / Decimal('100')).quantize(Decimal('0.01'))
+    return total
+
+
 def _sumar_ventas(ventas):
     total = Decimal('0')
     for venta in ventas:
@@ -125,7 +157,7 @@ def calcular_resumen_barbero(
     proximos_turnos,
     ahora=None,
 ):
-    total_semana = _sumar_ventas(ventas_semana)
+    comisiones_semana = _comisiones_por_dia(ventas_semana, porcentaje_comision)
     total_dia = _sumar_ventas(ventas_hoy)
     comision = (
         total_dia * Decimal(str(porcentaje_comision or 0)) / Decimal('100')
@@ -140,7 +172,7 @@ def calcular_resumen_barbero(
     return {
         'fecha': fecha.isoformat(),
         'servicios_semana': servicios_semana,
-        'total_semanal': f'{total_semana:.2f}',
+        'total_semanal': f'{comisiones_semana:.2f}',
         'comisiones_dia': f'{comision:.2f}',
         'turnos_hoy': len(estados),
         'turnos_hoy_pendientes': sum(
@@ -173,7 +205,7 @@ def _proximos_turnos(turnos_hoy, turnos_express_hoy, fecha, limite=None):
 
 def obtener_resumen_barbero(*, empleado, fecha, ahora=None):
     inicio, fin = _rango_dia(fecha)
-    inicio_semana, _ = _rango_dia(fecha - timedelta(days=6))
+    inicio_semana, fin_semana = _rango_semana(fecha)
 
     turnos_hoy = list(
         Turnos.objects.filter(id_empleado=empleado, fecha=fecha)
@@ -194,8 +226,8 @@ def obtener_resumen_barbero(*, empleado, fecha, ahora=None):
     turnos_semana = list(
         Turnos.objects.filter(
             id_empleado=empleado,
-            fecha__gte=fecha - timedelta(days=6),
-            fecha__lte=fecha,
+            fecha__gte=inicio_semana.date(),
+            fecha__lt=fin_semana.date(),
         ).values('id_turno', 'estado')
     )
     ids_finalizados = [
@@ -215,7 +247,7 @@ def obtener_resumen_barbero(*, empleado, fecha, ahora=None):
         TurnosExpress.objects.filter(
             id_empleado=empleado,
             fecha__gte=inicio_semana,
-            fecha__lt=fin,
+            fecha__lt=fin_semana,
         ).values('estado')
     )
     servicios_semana += sum(
@@ -229,7 +261,7 @@ def obtener_resumen_barbero(*, empleado, fecha, ahora=None):
             Q(id_turno__id_empleado=empleado)
             | Q(id_express__id_empleado=empleado),
             fecha_venta__gte=inicio_semana,
-            fecha_venta__lt=fin,
+            fecha_venta__lt=fin_semana,
             estado=True,
             anulada=False,
         ).values('subtotal', 'descuento', 'fecha_venta')

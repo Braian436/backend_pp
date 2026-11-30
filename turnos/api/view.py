@@ -13,17 +13,19 @@ from api.auth import empleado_de_usuario
 from api.permissions import EsAdministrador, EsBarberoOAdministrador
 from cajas.models import Cajas
 from empleados.models import Empleados
-from servicios.models import EmpleadosServicios, ServiciosTurnos
-from turnos.models import Clientes, Turnos
+from servicios.models import EmpleadosServicios, Servicios, ServiciosTurnos
+from turnos.models import Clientes, Turnos, TurnosExpress
 from ventas.models import DetallesServicios, Ventas
 from turnos.api.serializer import (
     ClientesSerializer,
     DisponibilidadQuerySerializer,
     ReservaTurnoSerializer,
+    TurnosExpressSerializer,
     TurnosSerializer,
 )
 from turnos.api.horarios import (
     es_dia_habil,
+    es_hora_habil,
     es_reservable,
     hora_limite,
     momento_del_slot,
@@ -161,6 +163,13 @@ class ReservarTurnoAPIView(APIView):
                 status.HTTP_409_CONFLICT,
             )
 
+        if not es_hora_habil(data['hora']):
+            return api_error(
+                'hora_no_disponible',
+                'El horario debe estar entre las 10:00 y las 22:00.',
+                status.HTTP_409_CONFLICT,
+            )
+
         if not es_reservable(data['fecha'], data['hora']):
             return api_error(
                 'hora_no_disponible',
@@ -228,6 +237,124 @@ class ReservarTurnoAPIView(APIView):
             'fecha': turno.fecha.isoformat(), 'hora': turno.hora.strftime('%H:%M'), 'estado': turno.estado,
             'servicios': ids_servicios,
         }, status=status.HTTP_201_CREATED)
+
+
+ESTADOS_FINALIZADOS_CLIENTELA = {
+    'finalizado', 'completado', 'realizado', 'atendido',
+    'asistio', 'done', 'finished', 'completed',
+}
+
+
+def _estado_finalizado(valor):
+    return str(valor or '').strip().casefold() in ESTADOS_FINALIZADOS_CLIENTELA
+
+
+def _nombre_cliente(turno):
+    cliente = turno.id_cliente
+    if cliente is None:
+        return 'Cliente'
+    return f'{cliente.nombre} {cliente.apellido}'.strip() or 'Cliente'
+
+
+class ClientelaAPIView(APIView):
+    permission_classes = [EsBarberoOAdministrador]
+
+    def get(self, request):
+        usuario = request.user
+        empleado_id = request.query_params.get('empleado')
+
+        if usuario is not None and usuario.groups.filter(name='Barbero').exists():
+            empleado = empleado_de_usuario(usuario)
+        elif empleado_id:
+            empleado = Empleados.objects.filter(pk=empleado_id).first()
+        else:
+            empleado = empleado_de_usuario(usuario)
+
+        if empleado is None:
+            return Response([])
+
+        filas = []
+
+        turnos = (
+            Turnos.objects.filter(id_empleado=empleado)
+            .select_related('id_cliente')
+            .prefetch_related('servicios_turnos__id_servicio')
+        )
+        for turno in turnos:
+            if not _estado_finalizado(turno.estado):
+                continue
+            servicios = [
+                item.id_servicio.nombre
+                for item in turno.servicios_turnos.all()
+                if item.id_servicio_id
+            ]
+            filas.append({
+                'id': f'turno-{turno.pk}',
+                'origen': 'turno',
+                'fecha': turno.fecha.isoformat(),
+                'hora': turno.hora.strftime('%H:%M'),
+                'cliente': _nombre_cliente(turno),
+                'servicio': ', '.join(servicios) or 'Servicio',
+            })
+
+        express = (
+            TurnosExpress.objects.filter(id_empleado=empleado)
+            .select_related('id_cliente', 'id_servicio')
+        )
+        for turno in express:
+            if not _estado_finalizado(turno.estado):
+                continue
+            filas.append({
+                'id': f'express-{turno.pk}',
+                'origen': 'express',
+                'fecha': turno.fecha.date().isoformat(),
+                'hora': turno.hora.strftime('%H:%M'),
+                'cliente': _nombre_cliente(turno),
+                'servicio': turno.id_servicio.nombre if turno.id_servicio_id else 'Servicio',
+            })
+
+        filas.sort(key=lambda fila: (fila['fecha'], fila['hora']), reverse=True)
+        return Response(filas)
+
+
+class TurnosExpressViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = TurnosExpressSerializer
+    permission_classes = [EsBarberoOAdministrador]
+    pagination_class = None
+
+    def get_queryset(self):
+        usuario = self.request.user
+        queryset = TurnosExpress.objects.select_related(
+            'id_cliente', 'id_empleado', 'id_servicio',
+        )
+
+        if usuario is not None and usuario.groups.filter(name='Barbero').exists():
+            empleado = empleado_de_usuario(usuario)
+            if empleado is None:
+                return queryset.none()
+            queryset = queryset.filter(id_empleado=empleado)
+
+        params = self.request.query_params
+        empleado = params.get('empleado')
+        if empleado:
+            queryset = queryset.filter(id_empleado_id=empleado)
+        if params.get('fecha'):
+            queryset = queryset.filter(fecha__date=params['fecha'])
+
+        return queryset.order_by('fecha', 'hora')
+
+    @action(detail=True, methods=['post'])
+    def iniciar(self, request, pk=None):
+        with transaction.atomic():
+            turno = self.get_object()
+            if str(turno.estado or '').strip().casefold() != 'pendiente':
+                return Response(
+                    {'detail': 'Solo se pueden iniciar turnos pendientes.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            turno.estado = 'en curso'
+            turno.save(update_fields=['estado'])
+        return Response(self.get_serializer(turno).data)
 
 
 class ClientesViewSet(viewsets.ModelViewSet):

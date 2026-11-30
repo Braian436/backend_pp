@@ -31,6 +31,7 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             'nombre',
             'apellido',
             'dni',
+            'telefono',
             'foto_empleado',
             'porcentaje_comision',
             'estado',
@@ -39,9 +40,45 @@ class EmpleadosSerializer(serializers.ModelSerializer):
             'contrasena',
             'grupo_usuario',
         )
+        extra_kwargs = {
+            # La unicidad se valida en validate_dni con un mensaje propio.
+            'dni': {'validators': []},
+        }
 
     def validate_foto_empleado(self, archivo):
         return validar_archivo_imagen(archivo)
+
+    def validate_dni(self, value):
+        dni = str(value or '').strip()
+        if not dni:
+            raise serializers.ValidationError('El DNI es obligatorio.')
+        queryset = Empleados.objects.filter(dni=dni)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError('Ya existe un empleado con ese DNI.')
+        return dni
+
+    def validate_telefono(self, value):
+        telefono = str(value or '').strip()
+        if not telefono:
+            return ''
+        if not telefono.isdigit():
+            raise serializers.ValidationError('El teléfono solo puede contener números.')
+        if len(telefono) > 16:
+            raise serializers.ValidationError('El teléfono no puede superar los 16 dígitos.')
+        return telefono
+
+    def validate_usuario(self, value):
+        usuario = str(value or '').strip()
+        if not usuario:
+            return ''
+        cuentas = get_user_model().objects.filter(username__iexact=usuario)
+        if self.instance is not None and self.instance.id_user_id:
+            cuentas = cuentas.exclude(pk=self.instance.id_user_id)
+        if cuentas.exists():
+            raise serializers.ValidationError('Ese nombre de usuario ya está en uso.')
+        return usuario
 
     def _obtener_cuenta(self, empleado):
         """Devuelve el usuario de auth vinculado al empleado, si existe."""
@@ -68,40 +105,50 @@ class EmpleadosSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         cuenta_existente = self._obtener_cuenta(self.instance)
-        campos_cuenta = ('usuario', 'contrasena', 'grupo_usuario')
-        valores = {campo: attrs.get(campo, '') for campo in campos_cuenta}
-        completos = all(valores.values())
-        alguno_informado = any(valores.values())
+        valores = {
+            campo: attrs.get(campo, '')
+            for campo in ('usuario', 'contrasena', 'grupo_usuario')
+        }
+        usuario = str(valores['usuario'] or '').strip()
+        contrasena = valores['contrasena'] or ''
+        nombre_grupo = str(valores['grupo_usuario'] or '').strip()
 
-        if cuenta_existente is None and alguno_informado and not completos:
-            raise serializers.ValidationError(
-                'Para crear una cuenta completá usuario, contraseña y grupo.'
-            )
-
-        if not alguno_informado:
-            return attrs
-
-        usuario_actual = cuenta_existente
-        username = valores['usuario']
-        if username:
-            usuarios = get_user_model().objects.filter(username=username)
-            if usuario_actual:
-                usuarios = usuarios.exclude(pk=usuario_actual.pk)
-            if usuarios.exists():
+        if cuenta_existente is None:
+            if bool(usuario) != bool(contrasena):
+                raise serializers.ValidationError(
+                    'Completá usuario y contraseña, o dejá ambos vacíos.'
+                )
+            if not usuario:
+                # Empleado sin cuenta: los datos de acceso son opcionales.
+                return attrs
+            if not nombre_grupo:
                 raise serializers.ValidationError({
-                    'usuario': 'Ese nombre de usuario ya está en uso.',
+                    'grupo_usuario': 'Seleccioná un grupo para crear la cuenta.',
                 })
 
-        nombre_grupo = valores['grupo_usuario']
         if nombre_grupo and not Group.objects.filter(name=nombre_grupo).exists():
             raise serializers.ValidationError({
                 'grupo_usuario': 'Seleccioná un grupo existente.',
             })
 
-        contrasena = valores['contrasena']
         if contrasena:
+            errores = []
+            if len(contrasena) < 8:
+                errores.append('Debe tener al menos 8 caracteres.')
+            if not any(caracter.isupper() for caracter in contrasena):
+                errores.append('Debe incluir al menos una letra mayúscula.')
+            if not any(caracter.isdigit() for caracter in contrasena):
+                errores.append('Debe incluir al menos un número.')
+            if not any(
+                not caracter.isalnum() and not caracter.isspace()
+                for caracter in contrasena
+            ):
+                errores.append('Debe incluir al menos un carácter especial.')
+            if errores:
+                raise serializers.ValidationError({'contrasena': errores})
+
             try:
-                validate_password(contrasena, user=usuario_actual)
+                validate_password(contrasena, user=cuenta_existente)
             except DjangoValidationError as error:
                 raise serializers.ValidationError({
                     'contrasena': error.messages,
@@ -118,6 +165,8 @@ class EmpleadosSerializer(serializers.ModelSerializer):
 
         usuario_actual = self._obtener_cuenta(empleado)
         if usuario_actual is None:
+            if not usuario or not contrasena:
+                return
             User = get_user_model()
             usuario_nuevo = User.objects.create_user(
                 username=usuario,

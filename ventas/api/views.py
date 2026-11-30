@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import connection, transaction
@@ -12,9 +13,10 @@ from rest_framework.response import Response
 from api.permissions import EsAdministradorOCajero
 from cajas.api.views import autenticar_cajero
 from cajas.models import Cajas, MovimientosCajas
+from empleados.models import Empleados
 from productos.models import Productos
-from servicios.models import Servicios
-from turnos.models import Clientes
+from servicios.models import EmpleadosServicios, Servicios
+from turnos.models import Clientes, TurnosExpress
 from ventas.models import DetallesProductos, DetallesServicios, Ventas
 
 from .serializers import (
@@ -25,6 +27,41 @@ from .serializers import (
     CrearTicketSerializer,
     VentaSerializer,
 )
+
+
+def precio_venta_producto(producto, precio_solicitado=None):
+    """Precio manual > precio configurado en el producto > último precio vendido."""
+    if precio_solicitado is not None:
+        return precio_solicitado
+    if producto.precio_venta is not None:
+        return producto.precio_venta
+    return (
+        DetallesProductos.objects.filter(id_producto=producto)
+        .order_by('-id_venta__fecha_venta', '-id_detalle_producto')
+        .values_list('precio_unitario', flat=True)
+        .first()
+    )
+
+
+def porcentaje_descuento_producto(producto, cantidad):
+    """Devuelve la fracción a descontar (0.50 = 50%) para una línea."""
+    descuento = getattr(producto, 'id_descuento', None)
+    if not descuento:
+        return Decimal('0')
+
+    valor = Decimal(str(descuento.cantidad or 0))
+    if valor <= 0:
+        return Decimal('0')
+
+    # Acepta 0.50 (fracción) o 50 (porcentaje).
+    porcentaje = valor / Decimal('100') if valor > 1 else valor
+    porcentaje = min(porcentaje, Decimal('1'))
+
+    nombre = str(descuento.nombre or '').replace(' ', '').lower()
+    if '2x1' in nombre and cantidad % 2 != 0:
+        return Decimal('0')
+
+    return porcentaje
 
 
 def ventas_fecha_cierre_es_nullable():
@@ -39,7 +76,11 @@ def ventas_fecha_cierre_es_nullable():
 
 class VentasViewSet(viewsets.ModelViewSet):
     queryset = (
-        Ventas.objects.select_related('id_cliente', 'id_turno')
+        Ventas.objects.select_related(
+            'id_cliente',
+            'id_turno__id_empleado',
+            'id_express__id_empleado',
+        )
         .prefetch_related('detallesproductos_set', 'detallesservicios_set')
         .order_by('-id_venta')
     )
@@ -229,19 +270,24 @@ class VentasViewSet(viewsets.ModelViewSet):
                     raise ValidationError({'id_item': 'El producto no existe.'})
                 if not producto.estado:
                     raise ValidationError({'id_item': f'El producto {producto.nombre} está inactivo.'})
-                precio = (
-                    DetallesProductos.objects.filter(id_producto=producto)
-                    .order_by('-id_venta__fecha_venta', '-id_detalle_producto')
-                    .values_list('precio_unitario', flat=True).first()
+                precio = precio_venta_producto(
+                    producto, datos.get('precio_unitario')
                 )
                 if precio is None:
-                    raise ValidationError({'id_item': f'El producto {producto.nombre} no tiene precio de venta registrado.'})
+                    raise ValidationError({
+                        'precio_unitario': (
+                            f'El producto {producto.nombre} no tiene precio de venta '
+                            'configurado. Indicá un precio.'
+                        ),
+                    })
                 cantidad = datos['cantidad']
                 if producto.stock_actual < cantidad:
                     raise ValidationError({'cantidad': f'Stock insuficiente de {producto.nombre}.'})
+                factor = Decimal('1') - porcentaje_descuento_producto(producto, cantidad)
+                importe = (precio * cantidad * factor).quantize(Decimal('0.01'))
                 DetallesProductos.objects.create(
                     id_venta=venta, id_producto=producto, precio_unitario=precio,
-                    cantidad=cantidad, importe=precio * cantidad,
+                    cantidad=cantidad, importe=importe,
                 )
                 Productos.objects.filter(pk=producto.pk).update(stock_actual=F('stock_actual') - cantidad)
             total_serv = sum((d.importe for d in DetallesServicios.objects.filter(id_venta=venta)), Decimal('0'))
@@ -268,6 +314,40 @@ class VentasViewSet(viewsets.ModelViewSet):
         lineas_productos = self._preparar_productos(datos.get('productos', []))
         descuento = datos.get('descuento') or Decimal('0')
 
+        empleado = None
+        if datos.get('id_empleado'):
+            empleado = Empleados.objects.filter(
+                pk=datos['id_empleado'], estado='activo',
+            ).first()
+            if empleado is None:
+                raise ValidationError({
+                    'id_empleado': 'El barbero no existe o está inactivo.'
+                })
+        elif lineas_servicios:
+            raise ValidationError({
+                'id_empleado': 'Elegí el barbero que va a realizar el servicio.'
+            })
+
+        if empleado is not None and lineas_servicios:
+            ids_servicios = {servicio.pk for servicio, *_ in lineas_servicios}
+            asignados = set(
+                EmpleadosServicios.objects.filter(
+                    id_empleado=empleado,
+                    id_servicio_id__in=ids_servicios,
+                ).values_list('id_servicio_id', flat=True)
+            )
+            faltantes = [
+                servicio.nombre
+                for servicio, *_ in lineas_servicios
+                if servicio.pk not in asignados
+            ]
+            if faltantes:
+                raise ValidationError({
+                    'servicios': (
+                        'El barbero no realiza: ' + ', '.join(faltantes) + '.'
+                    ),
+                })
+
         subtotal = sum(
             (importe for _, _, _, importe in lineas_servicios + lineas_productos),
             Decimal('0'),
@@ -289,14 +369,33 @@ class VentasViewSet(viewsets.ModelViewSet):
                 descuento=descuento,
             )
 
+            primer_express = None
             for servicio, cantidad, precio, importe in lineas_servicios:
+                express = None
+                if empleado is not None:
+                    inicio = timezone.localtime()
+                    express = TurnosExpress.objects.create(
+                        id_cliente=cliente,
+                        id_servicio=servicio,
+                        id_empleado=empleado,
+                        fecha=inicio,
+                        hora=inicio.time(),
+                        hora_fin=(inicio + timedelta(minutes=30)).time(),
+                        estado='pendiente',
+                    )
+                    primer_express = primer_express or express
                 DetallesServicios.objects.create(
                     id_venta=venta,
                     id_servicio=servicio,
                     precio_unitario=precio,
                     cantidad=cantidad,
                     importe=importe,
+                    id_express=express,
                 )
+
+            if primer_express is not None:
+                venta.id_express = primer_express
+                venta.save(update_fields=['id_express'])
 
             for producto, cantidad, precio, importe in lineas_productos:
                 DetallesProductos.objects.create(
@@ -382,17 +481,14 @@ class VentasViewSet(viewsets.ModelViewSet):
                     'productos': f"El producto {producto.nombre} está inactivo."
                 })
 
-            precio = (
-                DetallesProductos.objects.filter(id_producto=producto)
-                .order_by('-id_venta__fecha_venta', '-id_detalle_producto')
-                .values_list('precio_unitario', flat=True)
-                .first()
+            precio = precio_venta_producto(
+                producto, item.get('precio_unitario')
             )
             if precio is None:
                 raise ValidationError({
                     'productos': (
                         f"El producto {producto.nombre} no tiene precio de venta "
-                        "registrado."
+                        "configurado. Indicá un precio."
                     ),
                 })
 
@@ -402,7 +498,8 @@ class VentasViewSet(viewsets.ModelViewSet):
                     'productos': f"Stock insuficiente de {producto.nombre}."
                 })
 
-            importe = precio * cantidad
+            factor = Decimal('1') - porcentaje_descuento_producto(producto, cantidad)
+            importe = (precio * cantidad * factor).quantize(Decimal('0.01'))
             lineas.append((producto, cantidad, precio, importe))
         return lineas
 
@@ -475,6 +572,18 @@ class VentasViewSet(viewsets.ModelViewSet):
                     'vuelto',
                 ]
             )
+
+            ids_express = set(
+                DetallesServicios.objects.filter(
+                    id_venta=venta, id_express__isnull=False,
+                ).values_list('id_express_id', flat=True)
+            )
+            if venta.id_express_id:
+                ids_express.add(venta.id_express_id)
+            if ids_express:
+                TurnosExpress.objects.filter(pk__in=ids_express).update(
+                    estado='finalizado'
+                )
 
             MovimientosCajas.objects.create(
                 id_caja=caja,

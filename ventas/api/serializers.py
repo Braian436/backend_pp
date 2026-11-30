@@ -48,6 +48,8 @@ class VentaSerializer(serializers.ModelSerializer):
         source='detallesservicios_set', many=True, read_only=True
     )
     cliente_nombre = serializers.SerializerMethodField()
+    barbero_nombre = serializers.SerializerMethodField()
+    barbero_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Ventas
@@ -59,6 +61,27 @@ class VentaSerializer(serializers.ModelSerializer):
             return ''
         nombre = getattr(cliente, 'nombre', '')
         apellido = getattr(cliente, 'apellido', '')
+        return f"{nombre} {apellido}".strip()
+
+    def _empleado(self, obj):
+        turno = obj.id_turno
+        if turno:
+            return getattr(turno, 'id_empleado', None)
+        express = obj.id_express
+        if express:
+            return getattr(express, 'id_empleado', None)
+        return None
+
+    def get_barbero_id(self, obj):
+        empleado = self._empleado(obj)
+        return getattr(empleado, 'id_empleado', None)
+
+    def get_barbero_nombre(self, obj):
+        empleado = self._empleado(obj)
+        if not empleado:
+            return ''
+        nombre = getattr(empleado, 'nombre', '')
+        apellido = getattr(empleado, 'apellido', '')
         return f"{nombre} {apellido}".strip()
 
 
@@ -79,6 +102,13 @@ class AgregarItemVentaSerializer(serializers.Serializer):
     tipo = serializers.ChoiceField(choices=['servicio', 'producto'])
     id_item = serializers.IntegerField(min_value=1)
     cantidad = serializers.IntegerField(min_value=1, default=1)
+    precio_unitario = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        min_value=0,
+    )
 
 
 class ItemServicioSerializer(serializers.Serializer):
@@ -89,6 +119,13 @@ class ItemServicioSerializer(serializers.Serializer):
 class ItemProductoSerializer(serializers.Serializer):
     id_producto = serializers.IntegerField(min_value=1)
     cantidad = serializers.IntegerField(min_value=1)
+    precio_unitario = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        min_value=0,
+    )
 
 
 class ClienteNuevoSerializer(serializers.Serializer):
@@ -99,6 +136,7 @@ class ClienteNuevoSerializer(serializers.Serializer):
 
 class CrearTicketSerializer(serializers.Serializer):
     id_cliente = serializers.IntegerField(required=False, allow_null=True)
+    id_empleado = serializers.IntegerField(required=False, allow_null=True)
     cliente = ClienteNuevoSerializer(required=False)
     servicios = ItemServicioSerializer(many=True, required=False, default=list)
     productos = ItemProductoSerializer(many=True, required=False, default=list)

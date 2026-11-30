@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from turnos.models import Clientes, Turnos
+from turnos.models import Clientes, Turnos, TurnosExpress
 
 
 class DisponibilidadQuerySerializer(serializers.Serializer):
@@ -115,3 +115,45 @@ class TurnosSerializer(serializers.ModelSerializer):
             for servicio in turno.servicios_turnos.all()
             if servicio.id_servicio_id
         ]
+
+
+class TurnosExpressSerializer(serializers.ModelSerializer):
+    hora = serializers.TimeField(format='%H:%M', read_only=True)
+    hora_fin = serializers.TimeField(format='%H:%M', read_only=True)
+    cliente = serializers.SerializerMethodField()
+    barbero = serializers.SerializerMethodField()
+    servicio = serializers.CharField(source='id_servicio.nombre', read_only=True)
+
+    class Meta:
+        model = TurnosExpress
+        fields = (
+            'id_express',
+            'fecha',
+            'hora',
+            'hora_fin',
+            'estado',
+            'cliente',
+            'barbero',
+            'servicio',
+        )
+
+    def get_cliente(self, turno):
+        cliente = turno.id_cliente
+        if cliente is None:
+            return None
+        return {
+            'id_cliente': cliente.pk,
+            'nombre': cliente.nombre,
+            'apellido': cliente.apellido,
+            'telefono': cliente.telefono,
+        }
+
+    def get_barbero(self, turno):
+        empleado = turno.id_empleado
+        if empleado is None:
+            return None
+        return {
+            'id_empleado': empleado.pk,
+            'nombre': empleado.nombre,
+            'apellido': empleado.apellido,
+        }
