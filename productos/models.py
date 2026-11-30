@@ -8,7 +8,7 @@ class Productos(models.Model):
     stock_minimo = models.IntegerField(blank=True, null=True)
     descripcion = models.CharField(max_length=255, blank=True, null=True)
     estado = models.BooleanField()
-    foto = models.FileField(upload_to='productos/', blank=True, null=True)
+    foto = models.FileField(upload_to='productos/',max_length=250, blank=True, null=True)
     precio_venta = models.DecimalField(
         max_digits=12, decimal_places=2, blank=True, null=True,
     )

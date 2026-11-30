@@ -7,7 +7,7 @@ class Servicios(models.Model):
     descripcion = models.CharField(max_length=255, blank=True, null=True)
     precio = models.DecimalField(max_digits=12, decimal_places=2)
     estado = models.BooleanField(default=True)
-    foto = models.FileField(upload_to='servicios/', blank=True, null=True)
+    foto = models.FileField(upload_to='servicios/', max_length=250, blank=True, null=True)
 
     class Meta:
         db_table = 'servicios'
