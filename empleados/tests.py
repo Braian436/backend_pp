@@ -12,7 +12,11 @@ from rest_framework import serializers
 from rest_framework.test import APIClient
 
 from empleados.api import serializer as empleado_serializer
-from empleados.api.serializer import EmpleadosSerializer
+from empleados.api.serializer import (
+    EmpleadosSerializer,
+    RegistrosAsistenciasSerializer,
+    validar_horas_asistencia,
+)
 from empleados.api.view import (
     EmpleadosViewSet,
     GruposAPIView,
@@ -471,3 +475,62 @@ class AsistenciasCajaTests(SimpleTestCase):
         )
 
         self.assertEqual(response.status_code, 409)
+
+
+class AsistenciasHorasTests(SimpleTestCase):
+    def test_hora_igual_es_valida(self):
+        validar_horas_asistencia(time(9, 0), time(9, 0))
+
+    def test_salida_anterior_se_rechaza(self):
+        with self.assertRaises(serializers.ValidationError) as contexto:
+            validar_horas_asistencia(time(9, 0), time(8, 59))
+
+        self.assertIn('hora_salida', contexto.exception.detail)
+        self.assertIn(
+            'no puede ser anterior',
+            str(contexto.exception.detail['hora_salida']),
+        )
+
+    def test_falta_una_de_las_horas_no_se_valida(self):
+        validar_horas_asistencia(time(9, 0), None)
+        validar_horas_asistencia(None, time(8, 0))
+
+    def test_serializer_rechaza_salida_anterior_a_la_entrada_guardada(self):
+        registro = SimpleNamespace(
+            hora_entrada=time(9, 0),
+            hora_salida=None,
+        )
+        serializer = RegistrosAsistenciasSerializer(
+            instance=registro,
+            data={'hora_salida': '08:00'},
+            partial=True,
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('hora_salida', serializer.errors)
+
+    def test_serializer_acepta_salida_posterior_a_la_entrada_guardada(self):
+        registro = SimpleNamespace(
+            hora_entrada=time(9, 0),
+            hora_salida=None,
+        )
+        serializer = RegistrosAsistenciasSerializer(
+            instance=registro,
+            data={'hora_salida': '09:15'},
+            partial=True,
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_patch_que_no_toca_horas_no_bloquea_registros_historicos(self):
+        registro = SimpleNamespace(
+            hora_entrada=time(10, 0),
+            hora_salida=time(9, 0),
+        )
+        serializer = RegistrosAsistenciasSerializer(
+            instance=registro,
+            data={'observacion': 'Corrección de legajo'},
+            partial=True,
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)

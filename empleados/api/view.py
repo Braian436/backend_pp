@@ -21,6 +21,7 @@ from empleados.api.serializer import (
     GrupoUsuarioSerializer,
     LiquidacionesSemanalesSerializer,
     RegistrosAsistenciasSerializer,
+    validar_horas_asistencia,
 )
 from empleados.models import Empleados, LiquidacionesSemanales, RegistrosAsistencias
 from servicios.models import ServiciosTurnos
@@ -217,6 +218,7 @@ class RegistrosAsistenciasViewSet(viewsets.ModelViewSet):
         hora_entrada = datos.get('hora_entrada')
         if estado != 'ausente' and hora_entrada is None:
             hora_entrada = hora_actual
+        validar_horas_asistencia(hora_entrada, datos.get('hora_salida'))
 
         registro = RegistrosAsistencias.objects.create(
             id_empleado=empleado,

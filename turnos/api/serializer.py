@@ -33,14 +33,27 @@ class ReservaTurnoSerializer(serializers.Serializer):
     empleado = serializers.IntegerField(min_value=1)
     fecha = serializers.DateField()
     hora = serializers.TimeField(format='%H:%M', input_formats=['%H:%M'])
-    nombre = serializers.CharField(allow_blank=False, trim_whitespace=True)
-    apellido = serializers.CharField(allow_blank=False, trim_whitespace=True)
-    telefono = serializers.CharField(allow_blank=False, trim_whitespace=True)
+    nombre = serializers.CharField(
+        allow_blank=False, trim_whitespace=True, max_length=80,
+    )
+    apellido = serializers.CharField(
+        allow_blank=False, trim_whitespace=True, max_length=50,
+    )
+    telefono = serializers.CharField(
+        allow_blank=False, trim_whitespace=True, max_length=16,
+    )
     fecha_nacimiento = serializers.DateField(required=False, allow_null=True, default=None)
     servicios = serializers.ListField(
         child=serializers.IntegerField(min_value=1), required=False, allow_empty=True, default=list
     )
     id_servicio = serializers.IntegerField(min_value=1, required=False)
+
+    def validate_telefono(self, valor):
+        if not valor.isdigit() or not 7 <= len(valor) <= 16:
+            raise serializers.ValidationError(
+                'El teléfono debe tener entre 7 y 16 dígitos.'
+            )
+        return valor
 
 
 class ClientesSerializer(serializers.ModelSerializer):

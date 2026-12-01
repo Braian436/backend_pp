@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class Productos(models.Model):
@@ -30,6 +31,11 @@ class Marcas(models.Model):
 
     class Meta:
         db_table = 'marcas'
+        constraints = [
+            models.UniqueConstraint(
+                Lower('nombre'), name='marcas_nombre_unico'
+            ),
+        ]
 
     def __str__(self):
         return f"Marca: {self.nombre}"
@@ -43,6 +49,11 @@ class Categorias(models.Model):
 
     class Meta:
         db_table = 'categorias'
+        constraints = [
+            models.UniqueConstraint(
+                Lower('nombre'), name='categorias_nombre_unico'
+            ),
+        ]
 
     def __str__(self):
         return f"Categoría: {self.nombre}"
@@ -57,6 +68,11 @@ class Descuentos(models.Model):
 
     class Meta:
         db_table = 'descuentos'
+        constraints = [
+            models.UniqueConstraint(
+                Lower('nombre'), name='descuentos_nombre_unico'
+            ),
+        ]
 
     def __str__(self):
         return f"Descuento: {self.nombre}"

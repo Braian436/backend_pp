@@ -10,6 +10,7 @@ class ComprasAPIView(generics.ListCreateAPIView):
     permission_classes = [EsAdministrador]
     queryset = Compras.objects.prefetch_related(
         'detallescompras_set__id_producto',
+        'movimientoscajas_set',
     ).order_by('-fecha', '-id_compra')
 
     def get_serializer_class(self):

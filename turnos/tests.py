@@ -11,7 +11,13 @@ from rest_framework.test import APIClient, APIRequestFactory
 from api.permissions import EsAdministrador, EsAdministradorOCajero
 from empleados.models import Empleados
 from turnos.api.horarios import es_dia_habil, es_reservable
-from turnos.api.view import ClientesViewSet
+from turnos.api.serializer import ReservaTurnoSerializer
+from turnos.api.view import (
+    ClientesViewSet,
+    TurnosExpressViewSet,
+    TurnosViewSet,
+    motivo_para_no_iniciar,
+)
 
 
 class HorariosReservaTests(SimpleTestCase):
@@ -162,7 +168,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -193,7 +199,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -216,7 +222,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -261,7 +267,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -271,7 +277,7 @@ class TurnosApiTests(SimpleTestCase):
         self.assertEqual(response.data['estado'], 'pendiente')
         atomic.assert_called_once_with()
         employees.assert_called_once_with()
-        get_cliente.assert_called_once_with('555123')
+        get_cliente.assert_called_once_with('5551234')
 
     def test_reserva_rechaza_datos_invalidos_con_error_consistente(self):
         response = self.client.post(
@@ -299,7 +305,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -348,3 +354,179 @@ class ClientesPermisosTests(SimpleTestCase):
         permisos = vista.get_permissions()
         self.assertEqual(len(permisos), 1)
         self.assertIsInstance(permisos[0], EsAdministrador)
+
+
+class IniciarTurnoHorarioTests(SimpleTestCase):
+    def _ahora(self, hora, dia=None):
+        dia = dia or date(2026, 11, 26)
+        return timezone.make_aware(datetime.combine(dia, hora))
+
+    def test_administrador_no_necesita_asistencia(self):
+        with patch(
+            'turnos.api.view.RegistrosAsistencias.objects.filter'
+        ) as asistencias:
+            self.assertIsNone(
+                motivo_para_no_iniciar(
+                    1,
+                    requerir_presencia=False,
+                    ahora=self._ahora(time(12, 0)),
+                )
+            )
+
+        asistencias.assert_not_called()
+
+    def test_barbero_sin_asistencia_no_puede_iniciar(self):
+        with patch(
+            'turnos.api.view.RegistrosAsistencias.objects.filter'
+        ) as asistencias:
+            asistencias.return_value.exists.return_value = False
+            motivo = motivo_para_no_iniciar(
+                1, ahora=self._ahora(time(12, 0))
+            )
+
+        self.assertIn('no está presente', motivo)
+
+    def test_barbero_con_entrada_y_sin_salida_puede_iniciar(self):
+        with patch(
+            'turnos.api.view.RegistrosAsistencias.objects.filter'
+        ) as asistencias:
+            asistencias.return_value.exists.return_value = True
+            motivo = motivo_para_no_iniciar(
+                1, ahora=self._ahora(time(12, 0))
+            )
+
+        self.assertIsNone(motivo)
+        filtros = asistencias.call_args.kwargs
+        self.assertEqual(filtros['estado'], 'presente')
+        self.assertIs(filtros['hora_entrada__isnull'], False)
+        self.assertIs(filtros['hora_salida__isnull'], True)
+
+    def test_antes_de_las_diez_no_puede_iniciar(self):
+        motivo = motivo_para_no_iniciar(
+            1,
+            requerir_presencia=False,
+            ahora=self._ahora(time(9, 59)),
+        )
+
+        self.assertIn('10:00 y las 22:00', motivo)
+
+    def test_despues_de_las_veintidos_no_puede_iniciar(self):
+        motivo = motivo_para_no_iniciar(
+            1,
+            requerir_presencia=False,
+            ahora=self._ahora(time(22, 1)),
+        )
+
+        self.assertIn('10:00 y las 22:00', motivo)
+
+    def test_domingo_no_puede_iniciar(self):
+        motivo = motivo_para_no_iniciar(
+            1,
+            requerir_presencia=False,
+            ahora=self._ahora(time(12, 0), dia=date(2026, 11, 29)),
+        )
+
+        self.assertIn('domingos', motivo)
+
+
+class IniciarTurnoEndpointTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.turno = SimpleNamespace(pk=1, id_empleado_id=5, estado='pendiente')
+
+    def _request(self, admin=False):
+        solicitud = self.factory.post('/api/turnos/1/iniciar/')
+        solicitud.user = SimpleNamespace(
+            is_authenticated=True,
+            is_superuser=admin,
+            groups=SimpleNamespace(
+                filter=lambda **kw: SimpleNamespace(exists=lambda: admin)
+            ),
+        )
+        return solicitud
+
+    def test_turno_normal_rechaza_con_409(self):
+        with (
+            patch('turnos.api.view.transaction.atomic', nullcontext),
+            patch.object(TurnosViewSet, 'get_object', return_value=self.turno),
+            patch('turnos.api.view.Turnos.objects.select_for_update') as turnos,
+            patch(
+                'turnos.api.view.motivo_para_no_iniciar',
+                return_value='No disponible.',
+            ) as motivo,
+        ):
+            turnos.return_value.select_related.return_value.prefetch_related.return_value.get.return_value = (
+                self.turno
+            )
+            response = TurnosViewSet().iniciar(self._request(admin=True), pk=1)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data['detail'], 'No disponible.')
+        self.assertFalse(motivo.call_args.kwargs['requerir_presencia'])
+
+    def test_turno_express_rechaza_con_409(self):
+        with (
+            patch('turnos.api.view.transaction.atomic', nullcontext),
+            patch.object(
+                TurnosExpressViewSet, 'get_object', return_value=self.turno
+            ),
+            patch(
+                'turnos.api.view.motivo_para_no_iniciar',
+                return_value='No disponible.',
+            ),
+        ):
+            response = TurnosExpressViewSet().iniciar(self._request(), pk=1)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data['detail'], 'No disponible.')
+
+
+class ReservaTurnoValidacionTests(SimpleTestCase):
+    def _datos(self, **extra):
+        base = {
+            'empleado': 1,
+            'fecha': '2026-11-26',
+            'hora': '12:00',
+            'nombre': 'Ada',
+            'apellido': 'Lovelace',
+            'telefono': '5551234',
+            'servicios': [1],
+        }
+        base.update(extra)
+        return base
+
+    def test_nombre_demasiado_largo_no_llega_a_la_base(self):
+        serializer = ReservaTurnoSerializer(data=self._datos(nombre='N' * 81))
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('nombre', serializer.errors)
+
+    def test_apellido_demasiado_largo_no_llega_a_la_base(self):
+        serializer = ReservaTurnoSerializer(
+            data=self._datos(apellido='A' * 51)
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('apellido', serializer.errors)
+
+    def test_telefono_de_mas_de_dieciseis_digitos_es_invalido(self):
+        serializer = ReservaTurnoSerializer(
+            data=self._datos(telefono='1' * 17)
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)
+
+    def test_telefono_con_letras_es_invalido(self):
+        serializer = ReservaTurnoSerializer(
+            data=self._datos(telefono='55512AB')
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)
+
+    def test_telefono_de_menos_de_siete_digitos_es_invalido(self):
+        serializer = ReservaTurnoSerializer(data=self._datos(telefono='123456'))
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)
+
+    def test_reserva_sin_servicio_sigue_siendo_valida(self):
+        serializer = ReservaTurnoSerializer(data=self._datos(servicios=[]))
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data['servicios'], [])

@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cajas.models import Cajas, MovimientosCajas
-from empleados.models import Empleados
+from empleados.models import Empleados, RegistrosAsistencias
 from api.permissions import EsAdministradorOCajero
 
 from .serializers import (
@@ -121,6 +121,24 @@ class AbrirCajaAPIView(APIView):
                 concepto='Apertura de caja',
                 metodo_pago='efectivo',
             )
+
+            # Solo si la sesión iniciada es de Cajero se registra su asistencia.
+            # Si abre un Administrador, el cajero la carga manualmente.
+            if request.user.groups.filter(name='Cajero').exists():
+                ahora = timezone.localtime()
+                ya_registrada = RegistrosAsistencias.objects.filter(
+                    id_empleado=empleado,
+                    fecha__date=ahora.date(),
+                ).exists()
+                if not ya_registrada:
+                    RegistrosAsistencias.objects.create(
+                        id_empleado=empleado,
+                        fecha=ahora,
+                        hora_entrada=ahora.time(),
+                        fecha_modificacion=ahora,
+                        estado='presente',
+                        observacion='',
+                    )
 
         return Response(
             CajasSerializer(caja).data, status=status.HTTP_201_CREATED

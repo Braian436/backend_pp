@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.db.models import F
 from django.utils import timezone
@@ -11,7 +12,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.permissions import EsAdministradorOCajero
-from cajas.api.views import autenticar_cajero
 from cajas.models import Cajas, MovimientosCajas
 from empleados.models import Empleados
 from productos.models import Productos
@@ -41,6 +41,32 @@ def precio_venta_producto(producto, precio_solicitado=None):
         .values_list('precio_unitario', flat=True)
         .first()
     )
+
+
+def es_administrador(usuario):
+    """True si el usuario puede editar precios de venta."""
+    if not usuario:
+        return False
+    if getattr(usuario, 'is_superuser', False):
+        return True
+    grupos = getattr(usuario, 'groups', None)
+    if grupos is None:
+        return False
+    return grupos.filter(name='Administrador').exists()
+
+
+def autenticar_administrador(usuario, contrasena):
+    """Valida credenciales y devuelve el usuario con rol Administrador."""
+    User = get_user_model()
+    user = User.objects.filter(username=usuario, is_active=True).first()
+    if not user or not user.check_password(contrasena):
+        raise PermissionDenied('Usuario o contraseña incorrectos.')
+    if not (
+        user.is_superuser
+        or user.groups.filter(name__iexact='Administrador').exists()
+    ):
+        raise PermissionDenied('El usuario no tiene rol Administrador.')
+    return user
 
 
 def porcentaje_descuento_producto(producto, cantidad):
@@ -107,7 +133,9 @@ class VentasViewSet(viewsets.ModelViewSet):
         serializer = AnularVentaSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         datos = serializer.validated_data
-        empleado = autenticar_cajero(datos['usuario'], datos['contrasena'])
+        administrador = autenticar_administrador(
+            datos['usuario'], datos['contrasena']
+        )
 
         with transaction.atomic():
             venta = Ventas.objects.select_for_update().filter(pk=pk).first()
@@ -152,10 +180,6 @@ class VentasViewSet(viewsets.ModelViewSet):
                     },
                     status=status.HTTP_409_CONFLICT,
                 )
-            if caja.id_empleado_id != empleado.pk:
-                raise PermissionDenied(
-                    'Solo el cajero que abrió la caja puede anular ventas.'
-                )
 
             motivo = datos['motivo'].strip()
             ahora = timezone.now()
@@ -171,11 +195,7 @@ class VentasViewSet(viewsets.ModelViewSet):
             self._reponer_stock(venta)
             venta.anulada = True
             venta.motivo_anulacion = motivo
-            venta.anulada_por = (
-                empleado.id_user.get_username()
-                if empleado.id_user_id
-                else datos['usuario']
-            )
+            venta.anulada_por = administrador.get_username()
             venta.fecha_anulacion = ahora
             venta.save(
                 update_fields=[
@@ -271,15 +291,22 @@ class VentasViewSet(viewsets.ModelViewSet):
                 if not producto.estado:
                     raise ValidationError({'id_item': f'El producto {producto.nombre} está inactivo.'})
                 precio = precio_venta_producto(
-                    producto, datos.get('precio_unitario')
+                    producto,
+                    datos.get('precio_unitario')
+                    if es_administrador(request.user)
+                    else None,
                 )
                 if precio is None:
-                    raise ValidationError({
-                        'precio_unitario': (
+                    mensaje = (
+                        f'El producto {producto.nombre} no tiene precio de venta '
+                        'configurado. Indicá un precio.'
+                        if es_administrador(request.user)
+                        else (
                             f'El producto {producto.nombre} no tiene precio de venta '
-                            'configurado. Indicá un precio.'
-                        ),
-                    })
+                            'configurado. El administrador debe configurarlo.'
+                        )
+                    )
+                    raise ValidationError({'precio_unitario': mensaje})
                 cantidad = datos['cantidad']
                 if producto.stock_actual < cantidad:
                     raise ValidationError({'cantidad': f'Stock insuficiente de {producto.nombre}.'})
@@ -311,7 +338,10 @@ class VentasViewSet(viewsets.ModelViewSet):
 
         cliente = self._obtener_cliente(datos)
         lineas_servicios = self._preparar_servicios(datos.get('servicios', []))
-        lineas_productos = self._preparar_productos(datos.get('productos', []))
+        lineas_productos = self._preparar_productos(
+            datos.get('productos', []),
+            permitir_precio_manual=es_administrador(request.user),
+        )
         descuento = datos.get('descuento') or Decimal('0')
 
         empleado = None
@@ -467,7 +497,7 @@ class VentasViewSet(viewsets.ModelViewSet):
             lineas.append((servicio, cantidad, servicio.precio, importe))
         return lineas
 
-    def _preparar_productos(self, items):
+    def _preparar_productos(self, items, permitir_precio_manual=False):
         lineas = []
         for item in items:
             try:
@@ -482,14 +512,20 @@ class VentasViewSet(viewsets.ModelViewSet):
                 })
 
             precio = precio_venta_producto(
-                producto, item.get('precio_unitario')
+                producto,
+                item.get('precio_unitario') if permitir_precio_manual else None,
             )
             if precio is None:
+                mensaje = (
+                    "no tiene precio de venta configurado. Indicá un precio."
+                    if permitir_precio_manual
+                    else (
+                        "no tiene precio de venta configurado. "
+                        "El administrador debe configurarlo."
+                    )
+                )
                 raise ValidationError({
-                    'productos': (
-                        f"El producto {producto.nombre} no tiene precio de venta "
-                        "configurado. Indicá un precio."
-                    ),
+                    'productos': f"El producto {producto.nombre} {mensaje}",
                 })
 
             cantidad = item['cantidad']

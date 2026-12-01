@@ -16,7 +16,7 @@ from api.permissions import (
     EsBarberoOAdministrador,
 )
 from cajas.models import Cajas
-from empleados.models import Empleados
+from empleados.models import Empleados, RegistrosAsistencias
 from servicios.models import EmpleadosServicios, Servicios, ServiciosTurnos
 from turnos.models import Clientes, Turnos, TurnosExpress
 from ventas.models import DetallesServicios, Ventas
@@ -41,6 +41,41 @@ ESTADOS_OCUPADOS = ('pendiente', 'en curso', 'finalizado')
 
 def normalizar_telefono(valor):
     return ''.join(ch for ch in str(valor or '') if ch.isdigit())
+
+
+def usuario_es_administrador(usuario):
+    """True si la sesión pertenece a un administrador o superusuario."""
+    if not usuario or not getattr(usuario, 'is_authenticated', False):
+        return False
+    if getattr(usuario, 'is_superuser', False):
+        return True
+    grupos = getattr(usuario, 'groups', None)
+    if grupos is None:
+        return False
+    return grupos.filter(name='Administrador').exists()
+
+
+def motivo_para_no_iniciar(empleado_id, requerir_presencia=True, ahora=None):
+    """Devuelve el motivo por el que no se puede iniciar un turno, o None."""
+    momento = ahora or timezone.localtime()
+    if not es_dia_habil(momento.date()):
+        return 'La barbería está cerrada los domingos.'
+    if not es_hora_habil(momento.time()):
+        return 'Solo se pueden iniciar turnos entre las 10:00 y las 22:00.'
+    if requerir_presencia:
+        presente = RegistrosAsistencias.objects.filter(
+            id_empleado_id=empleado_id,
+            fecha__date=momento.date(),
+            estado='presente',
+            hora_entrada__isnull=False,
+            hora_salida__isnull=True,
+        ).exists()
+        if not presente:
+            return (
+                'El barbero no está presente. '
+                'Registrá su entrada en Asistencias.'
+            )
+    return None
 
 
 def obtener_cliente_por_telefono(telefono):
@@ -356,6 +391,15 @@ class TurnosExpressViewSet(viewsets.ReadOnlyModelViewSet):
                     {'detail': 'Solo se pueden iniciar turnos pendientes.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            motivo = motivo_para_no_iniciar(
+                turno.id_empleado_id,
+                requerir_presencia=not usuario_es_administrador(request.user),
+            )
+            if motivo:
+                return Response(
+                    {'detail': motivo},
+                    status=status.HTTP_409_CONFLICT,
+                )
             turno.estado = 'en curso'
             turno.save(update_fields=['estado'])
         return Response(self.get_serializer(turno).data)
@@ -427,6 +471,15 @@ class TurnosViewSet(viewsets.ReadOnlyModelViewSet):
             turno = Turnos.objects.select_for_update().select_related('id_cliente', 'id_empleado').prefetch_related('servicios_turnos__id_servicio').get(pk=self.get_object().pk)
             if turno.estado.strip().casefold() != 'pendiente':
                 return Response({'detail': 'Solo se pueden iniciar turnos pendientes.'}, status=status.HTTP_400_BAD_REQUEST)
+            motivo = motivo_para_no_iniciar(
+                turno.id_empleado_id,
+                requerir_presencia=not usuario_es_administrador(request.user),
+            )
+            if motivo:
+                return Response(
+                    {'detail': motivo},
+                    status=status.HTTP_409_CONFLICT,
+                )
             if not Cajas.objects.filter(fecha_cierre__isnull=True).exists():
                 return Response({'detail': 'No hay una caja abierta para generar el ticket.'}, status=status.HTTP_409_CONFLICT)
 

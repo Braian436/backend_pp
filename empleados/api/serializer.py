@@ -253,6 +253,16 @@ class BarberoPublicoSerializer(serializers.ModelSerializer):
 ESTADOS_ASISTENCIA = ('presente', 'ausente', 'justificado')
 
 
+def validar_horas_asistencia(hora_entrada, hora_salida):
+    """La salida nunca puede ser anterior al ingreso."""
+    if hora_entrada is None or hora_salida is None:
+        return
+    if hora_salida < hora_entrada:
+        raise serializers.ValidationError({
+            'hora_salida': 'La hora de salida no puede ser anterior a la hora de entrada.',
+        })
+
+
 class RegistrosAsistenciasSerializer(serializers.ModelSerializer):
     empleado_nombre = serializers.CharField(
         source='id_empleado.nombre',
@@ -300,6 +310,13 @@ class RegistrosAsistenciasSerializer(serializers.ModelSerializer):
             return ''
         grupo = usuario.groups.first()
         return grupo.name if grupo else ''
+
+    def validate(self, attrs):
+        if 'hora_entrada' in attrs or 'hora_salida' in attrs:
+            entrada = attrs.get('hora_entrada', getattr(self.instance, 'hora_entrada', None))
+            salida = attrs.get('hora_salida', getattr(self.instance, 'hora_salida', None))
+            validar_horas_asistencia(entrada, salida)
+        return attrs
 
 
 class GrupoUsuarioSerializer(serializers.ModelSerializer):
