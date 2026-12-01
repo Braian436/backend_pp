@@ -16,7 +16,7 @@ from cajas.models import Cajas, MovimientosCajas
 from empleados.models import Empleados
 from productos.models import Productos
 from servicios.models import EmpleadosServicios, Servicios
-from turnos.models import Clientes, TurnosExpress
+from turnos.models import Clientes, Turnos, TurnosExpress
 from ventas.models import DetallesProductos, DetallesServicios, Ventas
 
 from .serializers import (
@@ -258,6 +258,12 @@ class VentasViewSet(viewsets.ModelViewSet):
                     'fecha_anulacion',
                 ]
             )
+
+            # Si el ticket venía de un turno, ese turno ya no se va a atender.
+            if venta.id_turno_id:
+                Turnos.objects.filter(pk=venta.id_turno_id).update(
+                    estado='cancelado'
+                )
 
         return Response(VentaSerializer(venta).data)
 
@@ -618,6 +624,12 @@ class VentasViewSet(viewsets.ModelViewSet):
                 ids_express.add(venta.id_express_id)
             if ids_express:
                 TurnosExpress.objects.filter(pk__in=ids_express).update(
+                    estado='finalizado'
+                )
+
+            # El cajero cierra el turno normal al cobrar su ticket.
+            if venta.id_turno_id:
+                Turnos.objects.filter(pk=venta.id_turno_id).update(
                     estado='finalizado'
                 )
 
