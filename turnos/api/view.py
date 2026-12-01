@@ -437,6 +437,13 @@ class TurnosViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [EsBarberoOAdministrador]
     pagination_class = None
 
+    def get_permissions(self):
+        # El barbero inicia el turno, pero no lo finaliza: eso lo hace
+        # el cajero al cobrar el ticket (o el administrador).
+        if self.action == 'finalizar':
+            return [EsAdministradorOCajero()]
+        return super().get_permissions()
+
     def get_queryset(self):
         usuario = self.request.user
         queryset = (

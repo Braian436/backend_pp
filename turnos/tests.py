@@ -561,3 +561,13 @@ class ReservaTurnoValidacionTests(SimpleTestCase):
         serializer = ReservaTurnoSerializer(data=self._datos(servicios=[]))
         self.assertTrue(serializer.is_valid(), serializer.errors)
         self.assertEqual(serializer.validated_data['servicios'], [])
+
+
+class FinalizarTurnoPermisosTests(SimpleTestCase):
+    def test_barbero_no_puede_finalizar(self):
+        vista = TurnosViewSet()
+        vista.action = 'finalizar'
+        permisos = vista.get_permissions()
+
+        self.assertEqual(len(permisos), 1)
+        self.assertIsInstance(permisos[0], EsAdministradorOCajero)
