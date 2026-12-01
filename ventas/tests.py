@@ -182,3 +182,37 @@ class CancelarVentaTests(VentasApiBaseTests):
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.data['detail'], 'No hay una caja abierta.')
+
+
+class ClienteNuevoValidacionTests(SimpleTestCase):
+    def _serializer(self, **cambios):
+        from ventas.api.serializers import ClienteNuevoSerializer
+
+        datos = {
+            'nombre': 'Ada',
+            'apellido': 'Lovelace',
+            'telefono': '3871234567',
+        }
+        datos.update(cambios)
+        return ClienteNuevoSerializer(data=datos)
+
+    def test_acepta_datos_validos(self):
+        self.assertTrue(self._serializer().is_valid())
+
+    def test_rechaza_nombre_con_numeros(self):
+        serializer = self._serializer(nombre='Ada2')
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('nombre', serializer.errors)
+
+    def test_rechaza_telefono_corto(self):
+        serializer = self._serializer(telefono='123456')
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)
+
+    def test_rechaza_telefono_con_letras(self):
+        serializer = self._serializer(telefono='387123ABC')
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)

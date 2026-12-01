@@ -162,7 +162,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -193,7 +193,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -216,7 +216,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -261,7 +261,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -271,7 +271,7 @@ class TurnosApiTests(SimpleTestCase):
         self.assertEqual(response.data['estado'], 'pendiente')
         atomic.assert_called_once_with()
         employees.assert_called_once_with()
-        get_cliente.assert_called_once_with('555123')
+        get_cliente.assert_called_once_with('5551234')
 
     def test_reserva_rechaza_datos_invalidos_con_error_consistente(self):
         response = self.client.post(
@@ -299,7 +299,7 @@ class TurnosApiTests(SimpleTestCase):
                     'hora': '10:00',
                     'nombre': 'Ada',
                     'apellido': 'Lovelace',
-                    'telefono': '555123',
+                    'telefono': '5551234',
                 },
                 format='json',
             )
@@ -348,3 +348,61 @@ class ClientesPermisosTests(SimpleTestCase):
         permisos = vista.get_permissions()
         self.assertEqual(len(permisos), 1)
         self.assertIsInstance(permisos[0], EsAdministrador)
+
+
+class ValidacionDatosClientesTests(SimpleTestCase):
+    def _reserva(self, **cambios):
+        from turnos.api.serializer import ReservaTurnoSerializer
+
+        datos = {
+            'empleado': 7,
+            'fecha': '2026-12-01',
+            'hora': '10:00',
+            'nombre': 'Ada',
+            'apellido': 'Lovelace',
+            'telefono': '3871234567',
+        }
+        datos.update(cambios)
+        return ReservaTurnoSerializer(data=datos)
+
+    def test_reserva_acepta_datos_validos(self):
+        self.assertTrue(self._reserva().is_valid())
+
+    def test_reserva_rechaza_nombre_con_numeros(self):
+        serializer = self._reserva(nombre='Ada2')
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('nombre', serializer.errors)
+
+    def test_reserva_rechaza_telefono_corto(self):
+        serializer = self._reserva(telefono='123456')
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)
+
+    def test_reserva_rechaza_telefono_con_letras(self):
+        serializer = self._reserva(telefono='387123ABC')
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('telefono', serializer.errors)
+
+    def test_reserva_rechaza_fecha_nacimiento_futura(self):
+        manana = (timezone.localdate() + timedelta(days=1)).isoformat()
+        serializer = self._reserva(fecha_nacimiento=manana)
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('fecha_nacimiento', serializer.errors)
+
+    def test_clientes_rechaza_nombre_con_numeros(self):
+        from turnos.api.serializer import ClientesSerializer
+
+        serializer = ClientesSerializer(
+            data={
+                'nombre': 'Ana2',
+                'apellido': 'Pérez',
+                'telefono': '3871234567',
+            }
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('nombre', serializer.errors)

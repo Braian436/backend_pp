@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from api.validators import validar_nombre_persona, validar_telefono_persona
 from cajas.api.fields import UTCDateTimeField
 from ventas.models import DetallesProductos, DetallesServicios, Ventas
 
@@ -129,9 +130,18 @@ class ItemProductoSerializer(serializers.Serializer):
 
 
 class ClienteNuevoSerializer(serializers.Serializer):
-    telefono = serializers.CharField(max_length=18, trim_whitespace=True)
+    telefono = serializers.CharField(max_length=16, trim_whitespace=True)
     nombre = serializers.CharField(max_length=80, trim_whitespace=True)
     apellido = serializers.CharField(max_length=50, trim_whitespace=True)
+
+    def validate_nombre(self, value):
+        return validar_nombre_persona(value, 'nombre', max_length=80)
+
+    def validate_apellido(self, value):
+        return validar_nombre_persona(value, 'apellido', max_length=50)
+
+    def validate_telefono(self, value):
+        return validar_telefono_persona(value, 'teléfono', obligatorio=True)
 
 
 class CrearTicketSerializer(serializers.Serializer):
