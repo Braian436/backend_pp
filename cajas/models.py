@@ -12,7 +12,6 @@ class Cajas(models.Model):
     diferencia = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
 
     class Meta:
-        managed = False
         db_table = 'cajas'
 
     def __str__(self):
@@ -29,9 +28,11 @@ class MovimientosCajas(models.Model):
     tipo_movimiento = models.CharField(max_length=150)
     concepto = models.CharField(max_length=200)
     id_express = models.ForeignKey('turnos.TurnosExpress', models.DO_NOTHING, db_column='id_express', blank=True, null=True)
+    metodo_pago = models.CharField(max_length=50, blank=True, null=True)
+    monto_recibido = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    vuelto = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
 
     class Meta:
-        managed = False
         db_table = 'movimientos_cajas'
 
     def __str__(self):

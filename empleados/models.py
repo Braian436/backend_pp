@@ -1,34 +1,44 @@
+from django.conf import settings
 from django.db import models
+
+
+ESTADOS_EMPLEADO = (
+    ('activo', 'Activo'),
+    ('suspendido', 'Suspendido'),
+    ('inactivo', 'Inactivo'),
+)
 
 
 class Empleados(models.Model):
     id_empleado = models.AutoField(primary_key=True)
-    id_rol = models.ForeignKey('Roles', models.DO_NOTHING, db_column='id_rol')
     nombre = models.CharField(max_length=100)
     apellido = models.CharField(max_length=100)
     dni = models.CharField(max_length=20, unique=True)
-    foto_empleado = models.CharField(max_length=250, blank=True, null=True)
+    telefono = models.CharField(max_length=16, blank=True, default='')
+    foto_empleado = models.FileField(upload_to='empleados/', max_length=250, blank=True, null=True)
     porcentaje_comision = models.DecimalField(max_digits=5, decimal_places=2)
+    estado = models.CharField(max_length=20, choices=ESTADOS_EMPLEADO, default='activo')
+    id_user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        models.DO_NOTHING,
+        db_column='id_user',
+        blank=True,
+        null=True,
+    )
 
     class Meta:
-        managed = False
         db_table = 'empleados'
 
-    def __str__(self):
-        return f"{self.nombre} {self.apellido} (DNI: {self.dni}) | Rol: {self.id_rol}"
-
-
-class Roles(models.Model):
-    id_rol = models.AutoField(primary_key=True)
-    nombre = models.CharField(max_length=20)
-    descripcion = models.CharField(max_length=240, blank=True, null=True)
-
-    class Meta:
-        managed = False
-        db_table = 'roles'
+    @property
+    def rol_laboral(self):
+        """Nombre del grupo de auth (Barbero, Cajero, Administrador)."""
+        if not self.id_user_id:
+            return ''
+        grupo = self.id_user.groups.first()
+        return grupo.name if grupo else ''
 
     def __str__(self):
-        return f"Rol: {self.nombre} - {self.descripcion}"
+        return f"{self.nombre} {self.apellido} (DNI: {self.dni})"
 
 
 class RegistrosAsistencias(models.Model):
@@ -36,13 +46,12 @@ class RegistrosAsistencias(models.Model):
     id_empleado = models.ForeignKey(Empleados, models.DO_NOTHING, db_column='id_empleado')
     fecha = models.DateTimeField()
     hora_entrada = models.TimeField(blank=True, null=True)
-    hora_salida = models.TimeField()
+    hora_salida = models.TimeField(blank=True, null=True)
     fecha_modificacion = models.DateTimeField()
     estado = models.CharField(max_length=20)
-    observacion = models.CharField(max_length=200)
+    observacion = models.CharField(max_length=200, blank=True, default='')
 
     class Meta:
-        managed = False
         db_table = 'registros_asistencias'
 
     def __str__(self):
@@ -60,25 +69,7 @@ class LiquidacionesSemanales(models.Model):
     estado = models.BooleanField()
 
     class Meta:
-        managed = False
         db_table = 'liquidaciones_semanales'
 
     def __str__(self):
         return f"Liquidación Semanal: {self.id_empleado} - {self.fecha_generacion} | Total a Pagar: {self.total_a_pagar}"
-
-
-class UsuariosSistemas(models.Model):
-    id_usuario = models.AutoField(primary_key=True)
-    id_empleado = models.OneToOneField(Empleados, models.DO_NOTHING, db_column='id_empleado')
-    password = models.CharField(max_length=200)
-    username = models.CharField(max_length=150, unique=True)
-    fecha_creacion = models.DateTimeField()
-    ultimo_acceso = models.DateTimeField(blank=True, null=True)
-    estado = models.BooleanField(blank=True, null=True)
-
-    class Meta:
-        managed = False
-        db_table = 'usuarios_sistemas'
-
-    def __str__(self):
-        return f"Usuario: {self.username} | Empleado: {self.id_empleado}"

@@ -6,9 +6,10 @@ class Servicios(models.Model):
     nombre = models.CharField(max_length=100)
     descripcion = models.CharField(max_length=255, blank=True, null=True)
     precio = models.DecimalField(max_digits=12, decimal_places=2)
+    estado = models.BooleanField(default=True)
+    foto = models.FileField(upload_to='servicios/', max_length=250, blank=True, null=True)
 
     class Meta:
-        managed = False
         db_table = 'servicios'
 
     def __str__(self):
@@ -18,11 +19,15 @@ class Servicios(models.Model):
 
 class ServiciosTurnos(models.Model):
     id_servicio_turno = models.AutoField(primary_key=True)
-    id_turno = models.ForeignKey('turnos.Turnos', models.DO_NOTHING, db_column='id_turno')
+    id_turno = models.ForeignKey(
+        'turnos.Turnos',
+        models.DO_NOTHING,
+        db_column='id_turno',
+        related_name='servicios_turnos',
+    )
     id_servicio = models.ForeignKey(Servicios, models.DO_NOTHING, db_column='id_servicio')
 
     class Meta:
-        managed = False
         db_table = 'servicios_turnos'
 
     def __str__(self):
@@ -38,7 +43,6 @@ class EmpleadosServicios(models.Model):
     descripcion = models.CharField(max_length=100)
 
     class Meta:
-        managed = False
         db_table = 'empleados_servicios'
 
     def __str__(self):

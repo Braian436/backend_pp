@@ -19,7 +19,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # variable de entorno con un valor propio y secreto.
 SECRET_KEY = os.environ.get(
     'SECRET_KEY',
-    'django-insecure-cambiar-esta-clave-en-produccion'
+    'django-insecure-local-development-only'
 )
 
 # DEBUG viene de la variable de entorno DEBUG definida en docker-compose.yml.
@@ -43,7 +43,7 @@ INSTALLED_APPS = [
 
     # Terceros
     'rest_framework',
-    'rest_framework_simplejwt',
+    'rest_framework.authtoken',
     'corsheaders',
 
     # Apps propias del proyecto
@@ -56,16 +56,14 @@ INSTALLED_APPS = [
     'ventas',
     'cajas',
     'compras',
+    'informes',
 ]
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
-
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -95,15 +93,13 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # --------------------------------------------------------------------------
 # Base de datos
 # --------------------------------------------------------------------------
-# Se conecta al servicio "db" definido en docker-compose.yml (Postgres).
-# Los valores por defecto coinciden con los del docker-compose.yml y el
-# .env.example, para que funcione "out of the box" sin configurar nada.
+# Se conecta al servicio "db" definido en docker-compose.yml (PostgreSQL).
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('POSTGRES_DB', 'proyecto_db'),
-        'USER': os.environ.get('POSTGRES_USER', 'proyecto_user'),
-        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'proyecto_pass'),
+        'NAME': os.environ.get('POSTGRES_DB', 'barberia_db'),
+        'USER': os.environ.get('POSTGRES_USER', 'barberia'),
+        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'local_dev_password'),
         'HOST': os.environ.get('POSTGRES_HOST', 'db'),
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
     }
@@ -136,17 +132,49 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
 
+
+# --------------------------------------------------------------------------
+# Archivos subidos (fotos de empleados, productos y servicios)
+# --------------------------------------------------------------------------
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+# Si hay credenciales de Supabase, las imagenes se suben al bucket publico
+# (carpetas empleados/, productos/ y servicios/). Sin ellas se usa el disco local.
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '').rstrip('/')
+SUPABASE_SERVICE_KEY = os.environ.get('SUPABASE_SERVICE_KEY', '')
+SUPABASE_BUCKET = os.environ.get('SUPABASE_BUCKET', 'brayanfinal')
+USA_SUPABASE_STORAGE = bool(SUPABASE_URL and SUPABASE_SERVICE_KEY)
+
+STORAGES = {
+    'default': {
+        'BACKEND': (
+            'core.storage.SupabaseStorage'
+            if USA_SUPABASE_STORAGE
+            else 'django.core.files.storage.FileSystemStorage'
+        ),
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
 # --------------------------------------------------------------------------
-# Django REST Framework (configuración mínima, para cuando empiecen con la API)
+# Django REST Framework (API pública sin autenticación)
 # --------------------------------------------------------------------------
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework.authentication.TokenAuthentication',
     ),
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.AllowAny',
+    ),
+    'UNAUTHENTICATED_USER': None,
+    'UNAUTHENTICATED_TOKEN': None,
+    'DEFAULT_PAGINATION_CLASS': 'api.pagination.LimitePaginaPagination',
     'PAGE_SIZE': 10,
 }
 
@@ -154,3 +182,5 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+
+CORS_EXPOSE_HEADERS = ['Content-Disposition']
