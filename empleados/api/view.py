@@ -311,6 +311,7 @@ def _calcular_liquidacion(empleado, inicio, fin):
 class LiquidacionesSemanalesViewSet(viewsets.ModelViewSet):
     serializer_class = LiquidacionesSemanalesSerializer
     permission_classes = [EsAdministrador]
+    pagination_class = None
 
     def get_queryset(self):
         qs = LiquidacionesSemanales.objects.select_related('id_empleado').order_by('-fecha_inicio', '-id_liquidacion')

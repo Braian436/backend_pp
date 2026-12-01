@@ -6,8 +6,14 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase
 from django.urls import resolve
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
+from api.validators import (
+    validar_fecha_nacimiento,
+    validar_nombre_persona,
+    validar_telefono_persona,
+)
 from api.dashboard import (
     _total_movimientos,
     calcular_resumen_dashboard,
@@ -285,3 +291,66 @@ class DashboardBarberoTests(SimpleTestCase):
         )
 
         self.assertEqual([item['id_turno'] for item in proximos], [3])
+
+
+class ValidadoresPersonaTests(SimpleTestCase):
+    def test_nombre_valido_se_limpia(self):
+        self.assertEqual(
+            validar_nombre_persona('  Ada  ', 'nombre'), 'Ada'
+        )
+
+    def test_nombre_vacio_es_invalido(self):
+        with self.assertRaises(ValidationError):
+            validar_nombre_persona('   ', 'nombre')
+
+    def test_nombre_con_numeros_es_invalido(self):
+        with self.assertRaises(ValidationError):
+            validar_nombre_persona('Ada2', 'nombre')
+
+    def test_nombre_demasiado_largo_es_invalido(self):
+        with self.assertRaises(ValidationError):
+            validar_nombre_persona('N' * 81, 'nombre', max_length=80)
+
+    def test_telefono_valido_se_limpia(self):
+        self.assertEqual(
+            validar_telefono_persona(' 5551234 ', obligatorio=True),
+            '5551234',
+        )
+
+    def test_telefono_vacio_es_valido_si_es_opcional(self):
+        self.assertEqual(validar_telefono_persona(''), '')
+
+    def test_telefono_vacio_es_invalido_si_es_obligatorio(self):
+        with self.assertRaises(ValidationError):
+            validar_telefono_persona('', obligatorio=True)
+
+    def test_telefono_con_letras_es_invalido(self):
+        with self.assertRaises(ValidationError):
+            validar_telefono_persona('55512AB')
+
+    def test_telefono_fuera_de_rango_es_invalido(self):
+        for valor in ('123456', '1' * 17):
+            with self.subTest(valor=valor):
+                with self.assertRaises(ValidationError):
+                    validar_telefono_persona(valor)
+
+    def test_fecha_nacimiento_futura_es_invalida(self):
+        with patch(
+            'api.validators.timezone.localdate',
+            return_value=date(2026, 12, 1),
+        ):
+            with self.assertRaises(ValidationError):
+                validar_fecha_nacimiento(date(2026, 12, 2))
+
+    def test_fecha_nacimiento_pasada_es_valida(self):
+        with patch(
+            'api.validators.timezone.localdate',
+            return_value=date(2026, 12, 1),
+        ):
+            self.assertEqual(
+                validar_fecha_nacimiento(date(1990, 1, 1)),
+                date(1990, 1, 1),
+            )
+
+    def test_fecha_nacimiento_nula_es_valida(self):
+        self.assertIsNone(validar_fecha_nacimiento(None))

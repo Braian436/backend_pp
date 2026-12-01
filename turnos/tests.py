@@ -157,7 +157,10 @@ class TurnosApiTests(SimpleTestCase):
 
     def test_reserva_rechaza_domingo_sin_crear_cliente(self):
         with (
-            patch('turnos.api.view.Clientes.objects.get_or_create') as get_or_create,
+            patch(
+                'turnos.api.view.obtener_cliente_por_telefono'
+            ) as obtener_cliente,
+            patch('turnos.api.view.Clientes.objects.create') as crear_cliente,
             patch('turnos.api.view.Turnos.objects.create') as crear,
         ):
             response = self.client.post(
@@ -175,7 +178,8 @@ class TurnosApiTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.data['error']['code'], 'dia_no_habil')
-        get_or_create.assert_not_called()
+        obtener_cliente.assert_not_called()
+        crear_cliente.assert_not_called()
         crear.assert_not_called()
 
     def test_reserva_rechaza_horario_ocupado_sin_crear_cliente(self):
@@ -188,7 +192,10 @@ class TurnosApiTests(SimpleTestCase):
                 'turnos.api.view.Empleados.objects.select_for_update'
             ) as employees,
             patch('turnos.api.view.Turnos.objects.filter', return_value=occupied_query),
-            patch('turnos.api.view.Clientes.objects.get_or_create') as get_or_create,
+            patch(
+                'turnos.api.view.obtener_cliente_por_telefono'
+            ) as obtener_cliente,
+            patch('turnos.api.view.Clientes.objects.create') as crear_cliente,
         ):
             employees.return_value.get.return_value = employee
             response = self.client.post(
@@ -206,12 +213,16 @@ class TurnosApiTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.data['error']['code'], 'slot_unavailable')
-        get_or_create.assert_not_called()
+        obtener_cliente.assert_not_called()
+        crear_cliente.assert_not_called()
 
     def test_reserva_rechaza_horario_sin_margen_sin_crear_cliente(self):
         with (
             patch('turnos.api.view.es_reservable', return_value=False),
-            patch('turnos.api.view.Clientes.objects.get_or_create') as get_or_create,
+            patch(
+                'turnos.api.view.obtener_cliente_por_telefono'
+            ) as obtener_cliente,
+            patch('turnos.api.view.Clientes.objects.create') as crear_cliente,
             patch('turnos.api.view.Turnos.objects.create') as crear,
         ):
             response = self.client.post(
@@ -229,7 +240,8 @@ class TurnosApiTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.data['error']['code'], 'hora_no_disponible')
-        get_or_create.assert_not_called()
+        obtener_cliente.assert_not_called()
+        crear_cliente.assert_not_called()
         crear.assert_not_called()
 
     def test_reserva_reutiliza_cliente_y_crea_turno_pendiente(self):
@@ -499,6 +511,25 @@ class ReservaTurnoValidacionTests(SimpleTestCase):
         serializer = ReservaTurnoSerializer(data=self._datos(nombre='N' * 81))
         self.assertFalse(serializer.is_valid())
         self.assertIn('nombre', serializer.errors)
+
+    def test_nombre_con_numeros_es_invalido(self):
+        serializer = ReservaTurnoSerializer(data=self._datos(nombre='Ada2'))
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('nombre', serializer.errors)
+
+    def test_apellido_con_numeros_es_invalido(self):
+        serializer = ReservaTurnoSerializer(
+            data=self._datos(apellido='Love1ace')
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('apellido', serializer.errors)
+
+    def test_fecha_nacimiento_futura_es_invalida(self):
+        serializer = ReservaTurnoSerializer(
+            data=self._datos(fecha_nacimiento='2099-01-01')
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('fecha_nacimiento', serializer.errors)
 
     def test_apellido_demasiado_largo_no_llega_a_la_base(self):
         serializer = ReservaTurnoSerializer(

@@ -1,5 +1,10 @@
 from rest_framework import serializers
 
+from api.validators import (
+    validar_fecha_nacimiento,
+    validar_nombre_persona,
+    validar_telefono_persona,
+)
 from turnos.models import Clientes, Turnos, TurnosExpress
 
 
@@ -48,12 +53,19 @@ class ReservaTurnoSerializer(serializers.Serializer):
     )
     id_servicio = serializers.IntegerField(min_value=1, required=False)
 
+    def validate_nombre(self, valor):
+        return validar_nombre_persona(valor, 'nombre', max_length=80)
+
+    def validate_apellido(self, valor):
+        return validar_nombre_persona(valor, 'apellido', max_length=50)
+
     def validate_telefono(self, valor):
-        if not valor.isdigit() or not 7 <= len(valor) <= 16:
-            raise serializers.ValidationError(
-                'El teléfono debe tener entre 7 y 16 dígitos.'
-            )
-        return valor
+        return validar_telefono_persona(
+            valor, 'teléfono', obligatorio=True
+        )
+
+    def validate_fecha_nacimiento(self, valor):
+        return validar_fecha_nacimiento(valor)
 
 
 class ClientesSerializer(serializers.ModelSerializer):
@@ -63,20 +75,17 @@ class ClientesSerializer(serializers.ModelSerializer):
         model = Clientes
         fields = ('id_cliente', 'nombre', 'apellido', 'telefono', 'fecha_nacimiento')
 
-    def _limpiar(self, value, etiqueta):
-        texto = value.strip()
-        if not texto:
-            raise serializers.ValidationError(f'El {etiqueta} es obligatorio.')
-        return texto
-
     def validate_nombre(self, value):
-        return self._limpiar(value, 'nombre')
+        return validar_nombre_persona(value, 'nombre', max_length=80)
 
     def validate_apellido(self, value):
-        return self._limpiar(value, 'apellido')
+        return validar_nombre_persona(value, 'apellido', max_length=50)
 
     def validate_telefono(self, value):
-        return self._limpiar(value, 'teléfono')
+        return validar_telefono_persona(value, 'teléfono', obligatorio=True)
+
+    def validate_fecha_nacimiento(self, value):
+        return validar_fecha_nacimiento(value)
 
 
 class TurnosSerializer(serializers.ModelSerializer):

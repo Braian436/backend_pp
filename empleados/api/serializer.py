@@ -6,7 +6,12 @@ from django.db import transaction
 from rest_framework import serializers
 from rest_framework.authtoken.models import Token
 
-from api.validators import eliminar_archivo_anterior, validar_archivo_imagen
+from api.validators import (
+    eliminar_archivo_anterior,
+    validar_archivo_imagen,
+    validar_nombre_persona,
+    validar_telefono_persona,
+)
 from empleados.models import Empleados, LiquidacionesSemanales, RegistrosAsistencias
 
 
@@ -49,14 +54,7 @@ class EmpleadosSerializer(serializers.ModelSerializer):
         return validar_archivo_imagen(archivo)
 
     def _validar_texto_persona(self, value, etiqueta):
-        texto = str(value or '').strip()
-        if not texto:
-            raise serializers.ValidationError(f'El {etiqueta} es obligatorio.')
-        if any(caracter.isascii() and caracter.isdigit() for caracter in texto):
-            raise serializers.ValidationError(f'El {etiqueta} no puede contener números.')
-        if len(texto) > 99:
-            raise serializers.ValidationError(f'El {etiqueta} no puede superar los 99 caracteres.')
-        return texto
+        return validar_nombre_persona(value, etiqueta)
 
     def validate_nombre(self, value):
         return self._validar_texto_persona(value, 'nombre')
@@ -78,14 +76,7 @@ class EmpleadosSerializer(serializers.ModelSerializer):
         return dni
 
     def validate_telefono(self, value):
-        telefono = str(value or '').strip()
-        if not telefono:
-            return ''
-        if not telefono.isdigit():
-            raise serializers.ValidationError('El teléfono solo puede contener números.')
-        if not 7 <= len(telefono) <= 16:
-            raise serializers.ValidationError('El teléfono debe tener entre 7 y 16 dígitos.')
-        return telefono
+        return validar_telefono_persona(value, 'teléfono')
 
     def validate_usuario(self, value):
         usuario = str(value or '').strip()
