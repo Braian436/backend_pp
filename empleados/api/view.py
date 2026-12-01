@@ -312,6 +312,7 @@ class LiquidacionesSemanalesViewSet(viewsets.ModelViewSet):
     serializer_class = LiquidacionesSemanalesSerializer
     permission_classes = [EsAdministrador]
     pagination_class = None
+    http_method_names = ['get', 'post', 'put', 'patch', 'head', 'options']
 
     def get_queryset(self):
         qs = LiquidacionesSemanales.objects.select_related('id_empleado').order_by('-fecha_inicio', '-id_liquidacion')

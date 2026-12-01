@@ -256,6 +256,9 @@ class EmpleadosModelTests(SimpleTestCase):
 
 
 class LiquidacionesQuerysetTests(SimpleTestCase):
+    def test_no_permite_eliminar_liquidaciones(self):
+        self.assertNotIn('delete', LiquidacionesSemanalesViewSet.http_method_names)
+
     def test_consulta_liquidaciones_sin_filtro_de_usuario(self):
         queryset = Mock()
         view = LiquidacionesSemanalesViewSet()
